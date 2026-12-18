@@ -1,7 +1,7 @@
 name: build-deb
 
 # Автозбірка обох пакунків (.deb) на Ubuntu 24.04 — тобто на тому ж
-# випуску, де living-валідація робилась вручну (Pop!_OS 24.04).
+# випуску, де living-валідація робилася вручну (Pop!_OS 24.04).
 #
 # Чому саме ці кроки:
 #   * гейт тексту ловить мій системний дефект — підмінені літери, кирилицю
@@ -12,7 +12,7 @@ name: build-deb
 #   * branch-test.sh — dry-run-гілки без root і без записів у sysfs;
 #   * перевірка режимів у зібраному пакунку — бо 0644 замість 0755 дає
 #     203/EXEC, і живі перевірки цього не показують (ручна установка
-#     робилась через `install -m 0755`);
+#     робилася через `install -m 0755`);
 #   * lintian --fail-on error — падає лише на помилках; попередження
 #     друкуються повністю (див. примітку внизу файла).
 
@@ -37,11 +37,18 @@ jobs:
       - name: Встановити інструменти пакування
         run: |
           sudo apt-get update
+          # `build-essential` — не зайвий: на раннері ubuntu-24.04 його немає,
+          # і `dpkg-buildpackage` зупиняється ще до збирання з
+          # `dpkg-checkbuilddeps: error: Unmet build dependencies:
+          # build-essential:native` (виміряно на прогоні 50367767903).
+          # На робочій машині цей пакунок уже встановлений, тому локальна
+          # репетиція цього не показувала.
           sudo apt-get install -y --no-install-recommends \
-            debhelper dpkg-dev lintian dash
+            build-essential debhelper dpkg-dev lintian dash
           echo "debhelper: $(dpkg-query -W -f='${Version}' debhelper)"
           echo "lintian:   $(lintian --version | head -1)"
           echo "dh:        $(command -v dh)"
+          echo "gcc:       $(command -v gcc)"
 
       - name: Гейт тексту (CJK + гібриди латиниця/кирилиця, з самоперевіркою)
         run: python3 tools/check-text.py .
