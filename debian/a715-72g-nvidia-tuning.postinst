@@ -1,5 +1,5 @@
 #!/bin/sh
-# postinst-чернетка для modprobe.d-файлів. Файли інертні, доки system76-power
+# postinst для modprobe.d-файлів. Файли інертні, доки system76-power
 # тримає режим integrated (там nvidia заблокований у /etc/modprobe.d/system76-power.conf),
 # тому достатньо оновити initramfs, щоб ранні стадії також бачили blacklist.
 set -e

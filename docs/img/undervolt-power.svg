@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="850" viewBox="0 0 900 850" role="img" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<title>A715-72G power tuning figure</title>
+<rect width="900" height="850" fill="#ffffff"/>
+<text x="24.0" y="30.0" font-size="19" fill="#1a202c" text-anchor="start" font-weight="600">CPU undervolt: package power at a pinned 2.0 GHz</text>
+<text x="24.0" y="52.0" font-size="12.5" fill="#5b6572" text-anchor="start" font-weight="normal">Twelve taskset-pinned sha256 workers, scaling_max_freq pinned to 2000000 kHz so neither PL1 nor a thermal limit</text>
+<text x="24.0" y="68.0" font-size="12.5" fill="#5b6572" text-anchor="start" font-weight="normal">can clamp the result; the only variable is the MSR 0x150 offset. Two independent runs, each drawn in the order</text>
+<text x="24.0" y="84.0" font-size="12.5" fill="#5b6572" text-anchor="start" font-weight="normal">it was actually measured.</text>
+<line x1="84.0" y1="276.0" x2="872.0" y2="276.0" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="280.0" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">0</text>
+<line x1="84.0" y1="246.4" x2="872.0" y2="246.4" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="250.4" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">5</text>
+<line x1="84.0" y1="216.8" x2="872.0" y2="216.8" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="220.8" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">10</text>
+<line x1="84.0" y1="187.2" x2="872.0" y2="187.2" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="191.2" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">15</text>
+<line x1="84.0" y1="157.6" x2="872.0" y2="157.6" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="161.6" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">20</text>
+<line x1="84.0" y1="128.0" x2="872.0" y2="128.0" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="132.0" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">25</text>
+<line x1="84.0" y1="276.0" x2="872.0" y2="276.0" stroke="#7a8699" stroke-width="1.2"/>
+<line x1="84.0" y1="128.0" x2="84.0" y2="276.0" stroke="#7a8699" stroke-width="1.2"/>
+<text x="26.0" y="202.0" font-size="12.5" fill="#5b6572" text-anchor="middle" font-weight="600" transform="rotate(-90 26.0 202.0)">package power (W)</text>
+<text x="84.0" y="114.0" font-size="13" fill="#1a202c" text-anchor="start" font-weight="600">uvcheck2  —  measured order: U → E → Z → E2 → U2   (undervolt mean 12.2, stock mean 19.0)</text>
+<line x1="84.0" y1="203.8" x2="872.0" y2="203.8" stroke="#2f6f4f" stroke-width="1" stroke-dasharray="4 4"/>
+<line x1="84.0" y1="163.6" x2="872.0" y2="163.6" stroke="#b4532a" stroke-width="1" stroke-dasharray="4 4"/>
+<rect x="123.8" y="202.8" width="78.0" height="73.2" fill="#2f6f4f" stroke="none" stroke-width="1" rx="3"/>
+<text x="162.8" y="194.8" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">12.4</text>
+<line x1="162.8" y1="202.0" x2="162.8" y2="203.7" stroke="#48525f" stroke-width="1"/>
+<line x1="156.8" y1="202.0" x2="168.8" y2="202.0" stroke="#48525f" stroke-width="1"/>
+<line x1="156.8" y1="203.7" x2="168.8" y2="203.7" stroke="#48525f" stroke-width="1"/>
+<text x="162.8" y="298.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">U</text>
+<text x="162.8" y="316.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">first phase</text>
+<text x="162.8" y="332.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">undervolt core -175 / cache -125</text>
+<text x="162.8" y="344.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">mV</text>
+<rect x="281.4" y="163.2" width="78.0" height="112.8" fill="#b4532a" stroke="none" stroke-width="1" rx="3"/>
+<text x="320.4" y="155.2" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">19.1</text>
+<line x1="320.4" y1="162.3" x2="320.4" y2="164.1" stroke="#48525f" stroke-width="1"/>
+<line x1="314.4" y1="162.3" x2="326.4" y2="162.3" stroke="#48525f" stroke-width="1"/>
+<line x1="314.4" y1="164.1" x2="326.4" y2="164.1" stroke="#48525f" stroke-width="1"/>
+<text x="320.4" y="298.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">E</text>
+<text x="320.4" y="316.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">after U</text>
+<text x="320.4" y="332.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">explicit offset 0 per plane</text>
+<rect x="439.0" y="163.8" width="78.0" height="112.2" fill="#b4532a" stroke="none" stroke-width="1" rx="3"/>
+<text x="478.0" y="155.8" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">18.9</text>
+<line x1="478.0" y1="163.0" x2="478.0" y2="164.7" stroke="#48525f" stroke-width="1"/>
+<line x1="472.0" y1="163.0" x2="484.0" y2="163.0" stroke="#48525f" stroke-width="1"/>
+<line x1="472.0" y1="164.7" x2="484.0" y2="164.7" stroke="#48525f" stroke-width="1"/>
+<text x="478.0" y="298.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">Z</text>
+<text x="478.0" y="316.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">after E</text>
+<text x="478.0" y="332.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">bare `wrmsr 0x150 0` (no-op)</text>
+<rect x="596.6" y="164.1" width="78.0" height="111.9" fill="#b4532a" stroke="none" stroke-width="1" rx="3"/>
+<text x="635.6" y="156.1" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">18.9</text>
+<line x1="635.6" y1="163.1" x2="635.6" y2="165.0" stroke="#48525f" stroke-width="1"/>
+<line x1="629.6" y1="163.1" x2="641.6" y2="163.1" stroke="#48525f" stroke-width="1"/>
+<line x1="629.6" y1="165.0" x2="641.6" y2="165.0" stroke="#48525f" stroke-width="1"/>
+<text x="635.6" y="298.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">E2</text>
+<text x="635.6" y="316.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">after Z</text>
+<text x="635.6" y="332.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">explicit zero again (noise floor)</text>
+<rect x="754.2" y="204.7" width="78.0" height="71.3" fill="#2f6f4f" stroke="none" stroke-width="1" rx="3"/>
+<text x="793.2" y="196.7" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">12.0</text>
+<line x1="793.2" y1="204.2" x2="793.2" y2="205.2" stroke="#48525f" stroke-width="1"/>
+<line x1="787.2" y1="204.2" x2="799.2" y2="204.2" stroke="#48525f" stroke-width="1"/>
+<line x1="787.2" y1="205.2" x2="799.2" y2="205.2" stroke="#48525f" stroke-width="1"/>
+<text x="793.2" y="298.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">U2</text>
+<text x="793.2" y="316.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">after E2</text>
+<text x="793.2" y="332.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">undervolt again (noise floor)</text>
+<line x1="84.0" y1="528.0" x2="872.0" y2="528.0" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="532.0" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">0</text>
+<line x1="84.0" y1="498.4" x2="872.0" y2="498.4" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="502.4" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">5</text>
+<line x1="84.0" y1="468.8" x2="872.0" y2="468.8" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="472.8" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">10</text>
+<line x1="84.0" y1="439.2" x2="872.0" y2="439.2" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="443.2" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">15</text>
+<line x1="84.0" y1="409.6" x2="872.0" y2="409.6" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="413.6" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">20</text>
+<line x1="84.0" y1="380.0" x2="872.0" y2="380.0" stroke="#dbe1e8" stroke-width="1"/>
+<text x="76.0" y="384.0" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">25</text>
+<line x1="84.0" y1="528.0" x2="872.0" y2="528.0" stroke="#7a8699" stroke-width="1.2"/>
+<line x1="84.0" y1="380.0" x2="84.0" y2="528.0" stroke="#7a8699" stroke-width="1.2"/>
+<text x="26.0" y="454.0" font-size="12.5" fill="#5b6572" text-anchor="middle" font-weight="600" transform="rotate(-90 26.0 454.0)">package power (W)</text>
+<text x="84.0" y="366.0" font-size="13" fill="#1a202c" text-anchor="start" font-weight="600">uvcheck3  —  measured order: U → Z → E → U2 → E2   (undervolt mean 12.1, stock mean 18.8)</text>
+<line x1="84.0" y1="456.5" x2="872.0" y2="456.5" stroke="#63a681" stroke-width="1" stroke-dasharray="4 4"/>
+<line x1="84.0" y1="416.7" x2="872.0" y2="416.7" stroke="#d98f63" stroke-width="1" stroke-dasharray="4 4"/>
+<rect x="123.8" y="456.6" width="78.0" height="71.4" fill="#63a681" stroke="none" stroke-width="1" rx="3"/>
+<text x="162.8" y="448.6" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">12.1</text>
+<line x1="162.8" y1="456.1" x2="162.8" y2="457.1" stroke="#48525f" stroke-width="1"/>
+<line x1="156.8" y1="456.1" x2="168.8" y2="456.1" stroke="#48525f" stroke-width="1"/>
+<line x1="156.8" y1="457.1" x2="168.8" y2="457.1" stroke="#48525f" stroke-width="1"/>
+<text x="162.8" y="550.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">U</text>
+<text x="162.8" y="568.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">first phase</text>
+<text x="162.8" y="584.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">undervolt core -175 / cache -125</text>
+<text x="162.8" y="596.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">mV</text>
+<rect x="281.4" y="457.0" width="78.0" height="71.0" fill="#63a681" stroke="none" stroke-width="1" rx="3"/>
+<text x="320.4" y="449.0" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">12.0</text>
+<line x1="320.4" y1="456.6" x2="320.4" y2="457.4" stroke="#48525f" stroke-width="1"/>
+<line x1="314.4" y1="456.6" x2="326.4" y2="456.6" stroke="#48525f" stroke-width="1"/>
+<line x1="314.4" y1="457.4" x2="326.4" y2="457.4" stroke="#48525f" stroke-width="1"/>
+<text x="320.4" y="550.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">Z</text>
+<text x="320.4" y="568.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">after U</text>
+<text x="320.4" y="584.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">bare `wrmsr 0x150 0` (no-op)</text>
+<rect x="439.0" y="417.2" width="78.0" height="110.8" fill="#d98f63" stroke="none" stroke-width="1" rx="3"/>
+<text x="478.0" y="409.2" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">18.7</text>
+<line x1="478.0" y1="416.6" x2="478.0" y2="417.8" stroke="#48525f" stroke-width="1"/>
+<line x1="472.0" y1="416.6" x2="484.0" y2="416.6" stroke="#48525f" stroke-width="1"/>
+<line x1="472.0" y1="417.8" x2="484.0" y2="417.8" stroke="#48525f" stroke-width="1"/>
+<text x="478.0" y="550.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">E</text>
+<text x="478.0" y="568.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">after Z</text>
+<text x="478.0" y="584.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">explicit offset 0 per plane</text>
+<rect x="596.6" y="456.4" width="78.0" height="71.6" fill="#63a681" stroke="none" stroke-width="1" rx="3"/>
+<text x="635.6" y="448.4" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">12.1</text>
+<line x1="635.6" y1="455.5" x2="635.6" y2="457.2" stroke="#48525f" stroke-width="1"/>
+<line x1="629.6" y1="455.5" x2="641.6" y2="455.5" stroke="#48525f" stroke-width="1"/>
+<line x1="629.6" y1="457.2" x2="641.6" y2="457.2" stroke="#48525f" stroke-width="1"/>
+<text x="635.6" y="550.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">U2</text>
+<text x="635.6" y="568.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">after E</text>
+<text x="635.6" y="584.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">undervolt again (noise floor)</text>
+<rect x="754.2" y="416.1" width="78.0" height="111.9" fill="#d98f63" stroke="none" stroke-width="1" rx="3"/>
+<text x="793.2" y="408.1" font-size="12" fill="#1a202c" text-anchor="middle" font-weight="600">18.9</text>
+<line x1="793.2" y1="415.4" x2="793.2" y2="416.9" stroke="#48525f" stroke-width="1"/>
+<line x1="787.2" y1="415.4" x2="799.2" y2="415.4" stroke="#48525f" stroke-width="1"/>
+<line x1="787.2" y1="416.9" x2="799.2" y2="416.9" stroke="#48525f" stroke-width="1"/>
+<text x="793.2" y="550.0" font-size="13.5" fill="#1a202c" text-anchor="middle" font-weight="600">E2</text>
+<text x="793.2" y="568.0" font-size="10" fill="#5b6572" text-anchor="middle" font-weight="normal">after U2</text>
+<text x="793.2" y="584.0" font-size="9.5" fill="#5b6572" text-anchor="middle" font-weight="normal">explicit zero again (noise floor)</text>
+<rect x="44.0" y="618.0" width="12.0" height="12.0" fill="#2f6f4f" stroke="none" stroke-width="1" rx="2"/>
+<text x="62.0" y="628.0" font-size="11.5" fill="#5b6572" text-anchor="start" font-weight="normal">measured on the undervolted side</text>
+<rect x="334.0" y="618.0" width="12.0" height="12.0" fill="#b4532a" stroke="none" stroke-width="1" rx="2"/>
+<text x="352.0" y="628.0" font-size="11.5" fill="#5b6572" text-anchor="start" font-weight="normal">measured on the stock side</text>
+<text x="872.0" y="628.0" font-size="11" fill="#5b6572" text-anchor="end" font-weight="normal">bars are means, whiskers are +/- 1 stddev</text>
+<text x="44.0" y="648.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">the colour follows the measurement, never the intent; the darker shade is the first panel, the lighter one the second</text>
+<text x="24.0" y="672.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">U = Core -175 mV / Cache -125 mV.   E = explicit offset 0 written per plane.   Z = bare `wrmsr -p 0 0x150 0`.</text>
+<text x="24.0" y="687.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">The two runs do not contradict each other, they prove the same rule. uvcheck2 measured Z after E, when the CPU was already</text>
+<text x="24.0" y="702.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">back at stock, so Z reads stock; uvcheck3 measured Z after U, while the offsets were still active, so Z reads undervolted. In</text>
+<text x="24.0" y="717.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">neither run did the bare zero word change anything.</text>
+<text x="24.0" y="732.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">Bit 63 of MSR 0x150 is write-enable, so a word with bit 63 clear is not a command at all. Rollback therefore has to write</text>
+<text x="24.0" y="747.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">explicit zeros per plane.</text>
+<text x="24.0" y="762.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">Measured cost of Core -175 / Cache -125 at the pinned frequency: 18.89 W -&gt; 12.14 W (35.7 %). Protocol: README.ua.md, section</text>
+<text x="24.0" y="777.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">8.</text>
+</svg>

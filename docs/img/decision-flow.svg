@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430" role="img" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<title>A715-72G power tuning figure</title>
+<rect width="900" height="430" fill="#ffffff"/>
+<text x="24.0" y="30.0" font-size="19" fill="#1a202c" text-anchor="start" font-weight="600">What the shipped script asks for, per event</text>
+<text x="24.0" y="52.0" font-size="12.5" fill="#5b6572" text-anchor="start" font-weight="normal">Schematic, not a measurement. Every number below is read from etc/a715-power/config.env by tools/make-charts.py.</text>
+<rect x="24.0" y="76.0" width="268.0" height="160.0" fill="#eef2f7" stroke="#b9c4d0" stroke-width="1" rx="7"/>
+<text x="38.0" y="101.0" font-size="13.5" fill="#1a202c" text-anchor="start" font-weight="600">event</text>
+<text x="38.0" y="123.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">udev change on ACAD (online 0/1)</text>
+<text x="38.0" y="140.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">systemd oneshot at boot</text>
+<text x="38.0" y="157.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">system-sleep hook after resume</text>
+<text x="38.0" y="174.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">D-Bus PowerProfileSwitch (watch)</text>
+<text x="38.0" y="191.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">manual systemctl restart</text>
+<line x1="292.0" y1="156.0" x2="316.0" y2="156.0" stroke="#7a8699" stroke-width="1.4"/>
+<rect x="316.0" y="76.0" width="268.0" height="160.0" fill="#f7f4ec" stroke="#cfc4a8" stroke-width="1" rx="7"/>
+<text x="330.0" y="101.0" font-size="13.5" fill="#1a202c" text-anchor="start" font-weight="600">inputs read back</text>
+<text x="330.0" y="123.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">online -&gt; AC or battery</text>
+<text x="330.0" y="140.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">ActiveProfile -&gt; balanced /</text>
+<text x="330.0" y="157.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">  performance / power-saver</text>
+<text x="330.0" y="174.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">dGPU runtime state -&gt; active/off</text>
+<text x="330.0" y="191.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">EPP cell must exist in</text>
+<text x="330.0" y="208.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">available_preferences, else skipped</text>
+<line x1="584.0" y1="156.0" x2="608.0" y2="156.0" stroke="#7a8699" stroke-width="1.4"/>
+<rect x="608.0" y="76.0" width="268.0" height="160.0" fill="#eef5ef" stroke="#9dbfa4" stroke-width="1" rx="7"/>
+<text x="622.0" y="101.0" font-size="13.5" fill="#1a202c" text-anchor="start" font-weight="600">writes</text>
+<text x="622.0" y="123.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">PL1 32 W  AC balanced</text>
+<text x="622.0" y="140.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">PL1 45 W  AC performance</text>
+<text x="622.0" y="157.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">PL1 15 W  AC power-saver</text>
+<text x="622.0" y="174.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">PL1 15 W  battery, any profile</text>
+<text x="622.0" y="191.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">PL1 15 W  battery + live dGPU</text>
+<text x="622.0" y="208.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">max_freq 4100000 kHz, no_turbo 0</text>
+<text x="622.0" y="225.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">EPP balance_performance / balance_power</text>
+<rect x="24.0" y="262.0" width="424.0" height="128.0" fill="#f4f1f6" stroke="#c3b6cf" stroke-width="1" rx="7"/>
+<text x="38.0" y="287.0" font-size="13.5" fill="#1a202c" text-anchor="start" font-weight="600">why the same writes are not the same result</text>
+<text x="38.0" y="309.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">On battery the firmware drops Turbo by itself: the kernel prints</text>
+<text x="38.0" y="326.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">"Turbo disabled by BIOS or unavailable on processor", no_turbo goes</text>
+<text x="38.0" y="343.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">to 1 and cpuinfo_max_freq becomes 2200000 kHz. Writing 0 to no_turbo</text>
+<text x="38.0" y="360.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">then returns EPERM, and writing 4100000 to scaling_max_freq returns</text>
+<text x="38.0" y="377.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">rc = 0 while the value stays clamped (README.ua.md, section 7).</text>
+<rect x="472.0" y="262.0" width="404.0" height="128.0" fill="#f4f1f6" stroke="#c3b6cf" stroke-width="1" rx="7"/>
+<text x="486.0" y="287.0" font-size="13.5" fill="#1a202c" text-anchor="start" font-weight="600">deliberately untouched</text>
+<text x="486.0" y="309.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">PL2 and the RAPL time windows. thermald itself: only its</text>
+<text x="486.0" y="326.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">rapl_controller is dropped from the compensation order, so it</text>
+<text x="486.0" y="343.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">cannot overwrite our PL1. intel_pstate max_perf_pct, which is</text>
+<text x="486.0" y="360.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">thermald's cooling device. Graphics mode switching, because it</text>
+<text x="486.0" y="377.0" font-size="11.5" fill="#2d3748" text-anchor="start" font-weight="normal">breaks the session and requires a reboot.</text>
+<text x="24.0" y="410.0" font-size="11" fill="#5b6572" text-anchor="start" font-weight="normal">Read the live state with a715-power-status: it prints the target and the read-back side by side.</text>
+</svg>

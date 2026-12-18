@@ -5,7 +5,7 @@ name: build-deb
 #
 # Чому саме ці кроки:
 #   * гейт тексту ловить мій системний дефект — підмінені літери, кирилицю
-#     всередині латинських слів та CJK у README.md/коментарях/changelog, і
+#     всередині латинських слів та CJK у README*.md/коментарях/changelog, і
 #     завершується ненульовим кодом (інакше «зелений» CI нічого не гарантує);
 #   * `dash -n` — справжній POSIX-синтаксис: на Ubuntu /bin/sh = dash,
 #     тому те, що не розпалося в bash, тут все одно провалиться;
@@ -93,8 +93,11 @@ jobs:
       - name: Перевірити вміст і режими зібраного пакунка
         run: |
           set -eu
-          D=deb-out/a715-72g-power-tuning_0.1.0_all.deb
-          N=deb-out/a715-72g-nvidia-tuning_0.1.0_all.deb
+          # версію беремо з debian/changelog, а не вписуємо руками:
+          # наступний bump інакше провалив би цей крок, шукаючи файл із старою назвою
+          V=$(dpkg-parsechangelog -S Version)
+          D=deb-out/a715-72g-power-tuning_${V}_all.deb
+          N=deb-out/a715-72g-nvidia-tuning_${V}_all.deb
           fail() { printf 'ПРОВАЛ: %s\n' "$1" >&2; exit 1; }
 
           for f in usr/lib/a715-power/a715-cpu-tune \
