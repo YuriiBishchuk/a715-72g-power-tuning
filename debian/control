@@ -8,12 +8,14 @@ Rules-Requires-Root: no
 Homepage: https://github.com/YuriiBishchuk/a715-72g-power-tuning
 Vcs-Git: https://github.com/YuriiBishchuk/a715-72g-power-tuning.git
 Vcs-Browser: https://github.com/YuriiBishchuk/a715-72g-power-tuning
-# Коментар для майбутнього пакування:
-#   Дерево репозиторію вже є «дзеркалом FHS» (etc/, usr/), тому rules лише
-#   копіює його у debian/tmp, а dh_install/dh_installsystemd/dh_installudev
-#   розкладає по пакетах через debian/<package>.install.
-#   debhelper на цій машині НЕ встановлено (перевірено: `dh` відсутній),
-#   тому `dpkg-buildpackage` поки не пройдеться — це чернетка.
+# Пакування:
+#   Дерево репозиторію вже є «дзеркалом FHS» (etc/, usr/), тому
+#   rules лише копіює його у debian/tmp, а
+#   dh_install/dh_installsystemd/dh_installudev розкладає по
+#   пакетах через debian/<package>.install.
+#   Збірку перевірено на Ubuntu 24.04 (debhelper 13.14.1ubuntu5):
+#   dpkg-buildpackage -us -uc -b дає обидва .deb, lintian -E без
+#   помилок. Подробиці — .github/workflows/build-deb.yml.
 
 Package: a715-72g-power-tuning
 Architecture: all
@@ -21,20 +23,26 @@ Depends: ${misc:Depends}, msr-tools
 Recommends: ethtool, system76-power, a715-72g-nvidia-tuning (= ${binary:Version})
 Suggests: linux-tools-common
 Description: event-driven CPU power and undervolt tuning for Acer Aspire A715-72G
- Applies the validated Core -175 mV / Cache -125 mV undervolt (Intel OC mailbox
- MSR 0x150) together with RAPL PL1 of 32 W on AC and 15 W on battery, while
- keeping Turbo enabled and scaling_max_freq at 4.1 GHz so that one- and
- two-thread bursts still reach maximum frequency.
+ Applies the validated Core -175 mV / Cache -125 mV undervolt
+ (Intel OC mailbox MSR 0x150) together with RAPL PL1 of 32 W on AC
+ and 15 W on battery. Turbo is kept enabled and scaling_max_freq
+ is written as 4.1 GHz, so one- and two-thread bursts still reach
+ maximum frequency while the machine is on AC. On battery the
+ firmware drops Turbo by itself (kernel: "Turbo disabled by BIOS
+ or unavailable on processor"), the ceiling becomes the 2.2 GHz
+ base frequency and later writes to no_turbo fail with EPERM; the
+ value re-appears as soon as AC is back.
  .
  The units are deliberately event-driven: a oneshot systemd service on boot, a
  udev rule on the ACAD power_supply change event, and a system-sleep hook that
  re-triggers the uevent after resume. There is no polling loop and no required
  daemon. The one long-lived process is optional and shipped disabled:
  a715-profile-watch.service blocks on a D-Bus read of the native
- com.system76.PowerDaemon PowerProfileSwitch signal (the only event that fires
- on every profile-switch path, measured) and re-runs the apply when System76
- overwrites scaling_max_freq, EPP and no_turbo. Without it everything else still
- works; only a manual profile change would keep System76's own frequency ceiling.
+ com.system76.PowerDaemon PowerProfileSwitch signal (the only event
+ that fires on every profile-switch path, measured) and re-runs the
+ apply when System76 overwrites scaling_max_freq, EPP and no_turbo.
+ Without it everything else still works; only a manual profile
+ change would keep System76's own frequency ceiling.
  .
  Thermal protection is preserved: thermald stays enabled and keeps its
  Processor, intel_powerclamp and max_perf_pct cooling devices; only its RAPL

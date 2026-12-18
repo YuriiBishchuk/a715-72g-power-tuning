@@ -1,4 +1,5 @@
-# артефакти пакування (debian/ чернетка, deb ще не збирається)
+# артефакти пакування: збірка робиться у CI (.github/workflows/build-deb.yml),
+# але її проміжні файли в робочому дереві нам не потрібні
 debian/a715-72g-power-tuning/
 debian/a715-72g-nvidia-tuning/
 debian/tmp/

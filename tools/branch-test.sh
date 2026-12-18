@@ -61,8 +61,13 @@ check 0 performance off    15000000 'on-battery$'
 check 0 power-saver off    15000000 'on-battery$'
 check 0 balanced    active 15000000 'on-battery+dgpu-active'
 
-printf '\n=== invariant: стеля частот і Turbo в УСІХ гілках ===\n'
+printf '\n=== invariant: що скрипт ПРОСИТЬ у стелі частот і Turbo (усі гілки) ===\n'
 printf ' scaling_max_freq = 4100000, no_turbo = 0 — перевірено в кожному check() вище\n'
+printf ' Це перевірка наміру (dry-run), а не фактичного стану. На батареї ядро\n'
+printf ' зрізає ці значення (ROUND4 §5.7k, 2026-12-18): `no_turbo` дає EPERM,\n'
+printf ' а запис 4100000 у `scaling_max_freq` повертає rc=0, лишаючи 2200000.\n'
+printf ' Тобто однаковість цієї осі зберігається між гілками, але на батареї\n'
+printf ' вона не є досяжною — і цей тест свідомо не твердить зворотного.\n'
 
 printf '\nпідсумок: PASS=%d FAIL=%d\n' "$pass" "$fail"
 [ "$fail" = 0 ] || exit 1

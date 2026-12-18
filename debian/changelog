@@ -1,16 +1,26 @@
 a715-72g-power-tuning (0.1.0) noble; urgency=low
 
-  * Перший випуск-чернетка. Подієва (без polling) схема профілювання
-    Acer Aspire A715-72G: oneshot-юніт на завантаженні, udev-правило на
-    подію change пристрою живлення ACAD, system-sleep-хук після пробудження.
-  * Андервольт MSR 0x150: Core -175 mV, Cache -125 mV, площина iGPU не чіпається.
-  * PL1: 32 W (AC/balanced), 45 W (AC/performance), 15 W (батарея і power-saver).
-    PL2 і constraint_0_time_window_us лишаються штатними.
-  * no_turbo=0 і scaling_max_freq=4100000 в усіх режимах — 1-2 потоки й далі
-    бустяться до 4.1 GHz, включно з power-saver.
-  * Тепловий захист не вимкнено: thermald лишається активним, з його
-    order-file прибрано лише rapl_controller, щоб він не переписував наш PL1.
-  * Додано другий пакет a715-72g-nvidia-tuning (modprobe.d для GTX 1050 Ti).
-  * Числові значення та межі валідовано вимірюваннями: ROUND4.md 4.12-4.14, 5.7.
+  * Перший випуск-чернетка. Подієва (без polling) схема
+    профілювання Acer Aspire A715-72G: oneshot-юніт на
+    завантаженні, udev-правило на подію change пристрою
+    живлення ACAD, system-sleep-хук після пробудження.
+  * Андервольт MSR 0x150: Core -175 mV, Cache -125 mV,
+    площина iGPU не чіпається.
+  * PL1: 32 W (AC/balanced), 45 W (AC/performance), 15 W
+    (батарея і power-saver). PL2 і
+    constraint_0_time_window_us лишаються штатними.
+  * no_turbo=0 і scaling_max_freq=4100000 в усіх режимах —
+    1-2 потоки й далі бустяться до 4.1 GHz, включно з
+    power-saver.
+  * Тепловий захист не вимкнено: thermald лишається активним,
+    з його order-file прибрано лише rapl_controller, щоб він
+    не переписував наш PL1.
+  * Додано другий пакет a715-72g-nvidia-tuning (modprobe.d
+    для GTX 1050 Ti).
+  * Числові значення та межі валідовано вимірюваннями:
+    ROUND4.md 4.12-4.14, 5.7.
+  * Збірку перевірено на Ubuntu 24.04: dpkg-buildpackage
+    -us -uc -b дає обидва пакунки, lintian без помилок.
+    Автозбірка — .github/workflows/build-deb.yml.
 
  -- Yurii Bishchuk <13828463+YuriiBishchuk@users.noreply.github.com>  Fri, 18 Dec 2026 15:25:00 +0200

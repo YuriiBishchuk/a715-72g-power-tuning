@@ -1,0 +1,163 @@
+name: build-deb
+
+# Автозбірка обох пакунків (.deb) на Ubuntu 24.04 — тобто на тому ж
+# випуску, де living-валідація робилась вручну (Pop!_OS 24.04).
+#
+# Чому саме ці кроки:
+#   * гейт тексту ловить мій системний дефект — підмінені літери, кирилицю
+#     всередині латинських слів та CJK у README.md/коментарях/changelog, і
+#     завершується ненульовим кодом (інакше «зелений» CI нічого не гарантує);
+#   * `dash -n` — справжній POSIX-синтаксис: на Ubuntu /bin/sh = dash,
+#     тому те, що не розпалося в bash, тут все одно провалиться;
+#   * branch-test.sh — dry-run-гілки без root і без записів у sysfs;
+#   * перевірка режимів у зібраному пакунку — бо 0644 замість 0755 дає
+#     203/EXEC, і живі перевірки цього не показують (ручна установка
+#     робилась через `install -m 0755`);
+#   * lintian --fail-on error — падає лише на помилках; попередження
+#     друкуються повністю (див. примітку внизу файла).
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    name: Збірка .deb (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Розгортання репозиторію
+        uses: actions/checkout@v4
+
+      - name: Встановити інструменти пакування
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            debhelper dpkg-dev lintian dash
+          echo "debhelper: $(dpkg-query -W -f='${Version}' debhelper)"
+          echo "lintian:   $(lintian --version | head -1)"
+          echo "dh:        $(command -v dh)"
+
+      - name: Гейт тексту (CJK + гібриди латиниця/кирилиця, з самоперевіркою)
+        run: python3 tools/check-text.py .
+
+      # Чому немає окремого `grep -P '[\x{4e00}-...]'`: виміряно на хості
+      # (Ubuntu 24.04, lintian 2.117 / grep 3.11), що з `LC_ALL=C` такий
+      # вираз дає «character code point value in \x{} is too large» і rc=2,
+      # тобто всередині `if` — мовчазне «не знайдено». Без примусової локалі
+      # grep працює, але залежить від змінних середовища раннера. Тому CJK
+      # перевіряє лише tools/check-text.py: одна реалізація, не залежить від
+      # локалі, і сама перевіряє себе (мертвий regex провалить гейт).
+
+      - name: Гейт — POSIX-синтаксис (dash -n)
+        run: |
+          rc=0
+          n=0
+          for f in $(grep -rl '^#!/bin/sh' . --exclude-dir=.git | sort); do
+            n=$((n + 1))
+            if dash -n "$f"; then
+              printf 'OK   %s\n' "$f"
+            else
+              printf 'FAIL %s\n' "$f"
+              rc=1
+            fi
+          done
+          echo "перевірено файлів: $n"
+          [ "$n" -ge 9 ] || { echo 'закривання гейта завалилось: файлів < 9'; rc=1; }
+          exit $rc
+
+      - name: Тест гілок рішень (dry-run, без root)
+        run: sh tools/branch-test.sh
+
+      - name: Збірка пакунків
+        run: dpkg-buildpackage -us -uc -b
+
+      - name: Зібрати артефакти
+        run: |
+          mkdir -p deb-out
+          cp ../*.deb ../*.changes ../*.buildinfo deb-out/
+          ls -l deb-out
+
+      - name: Перевірити вміст і режими зібраного пакунка
+        run: |
+          set -eu
+          D=deb-out/a715-72g-power-tuning_0.1.0_all.deb
+          N=deb-out/a715-72g-nvidia-tuning_0.1.0_all.deb
+          fail() { printf 'ПРОВАЛ: %s\n' "$1" >&2; exit 1; }
+
+          for f in usr/lib/a715-power/a715-cpu-tune \
+                   usr/lib/a715-power/a715-profile-watch \
+                   usr/lib/a715-power/a715-thermald-rapl \
+                   usr/lib/systemd/system-sleep/60-a715-cpu-tune; do
+            m=$(dpkg-deb -c "$D" | awk -v p="./$f" '$6 == p { print $1 }')
+            [ -n "$m" ] || fail "$f відсутній у пакунку"
+            case "$m" in
+              -rwxr-xr-x*) printf '0755  %s\n' "$f" ;;
+              *) fail "$f має режим $m, а не 0755 -> systemd дасть 203/EXEC" ;;
+            esac
+          done
+
+          for l in usr/bin/a715-cpu-tune usr/bin/a715-power-status; do
+            # Рядок симлінка у `dpkg-deb -c` закінчується стрілкою `-> ціль`,
+            # тому прив'язка до `$` після імені не спрацьовує (перевірено на
+            # зібраному пакунку: обидва симлінки є, але такий grep давав
+            # хибний «ПРОВАЛ»). Шукаємо саме префікс `^l` і `-> `.
+            if dpkg-deb -c "$D" | grep -q "^l.*/$l -> "; then
+              printf 'link  %s\n' "$l"
+            else
+              fail "$l не є символічним посиланням (мультикол-диспетч за \$0)"
+            fi
+          done
+
+          n=$(dpkg-deb -c "$D" | grep -c '^l')
+          [ "$n" = 2 ] || fail "у пакунку $n симлінків, очікувалось 2"
+
+          rm -rf /tmp/ctl && mkdir -p /tmp/ctl
+          dpkg-deb -e "$D" /tmp/ctl
+          if grep -q "deb-systemd-helper enable 'a715-profile-watch.service'" \
+               /tmp/ctl/postinst; then
+            fail 'dh_installsystemd увімкнув опційного слухача: -X не подіяв'
+          fi
+          echo 'ok    a715-profile-watch.service не авто-увімкнений'
+
+          for c in /etc/a715-power/config.env; do
+            grep -q "^$c$" /tmp/ctl/conffiles || fail "$c не вважається conffile"
+          done
+          echo 'ok    config.env у conffiles'
+
+          rm -rf /tmp/ctln && mkdir -p /tmp/ctln
+          dpkg-deb -e "$N" /tmp/ctln
+          [ "$(wc -l < /tmp/ctln/conffiles)" = 2 ] \
+            || fail 'у nvidia-пакунку має бути 2 conffiles'
+          echo 'ok    nvidia: 2 conffiles (modprobe.d)'
+
+      - name: lintian
+        run: |
+          set -eu
+          echo '--- повний звіт (попередження не блокують) ---'
+          lintian deb-out/*.deb || true
+          echo '--- поріг: лише помилки ---'
+          lintian --fail-on error deb-out/*.deb
+          echo 'ok    lintian: 0 помилок'
+
+      - name: Завантажити артефакти (upload-artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: a715-72g-deb-ubuntu-24.04
+          path: deb-out/*
+          if-no-files-found: error
+
+# Примітка про попередження lintian, які свідомо НЕ заглушені:
+#   no-manual-page (usr/bin/a715-cpu-tune, usr/bin/a715-power-status) —
+#     сторінки man ще не написані; заглушати тег означає сховати
+#     незавершену роботу, а не виправити її.
+#   maintainer-script-calls-systemctl (postinst, postrm) — виклик
+#     виправданий: перечитуємо udev і перезапускаємо власне юніти після
+#     оновлення; alternatives (deb-systemd-enable / invoke-rc.d) тут не
+#     дають умовного restart лише для активного опційного слухача.
+# Обидва класи лишаються видимими у лозі збірки.
