@@ -79,11 +79,34 @@ the repeated phases `U`/`U2` and `E`/`E2` of both runs.
 
 ## Install
 
+The `.deb` below is a CI build attached to the
+[v1.0.0 release](https://github.com/YuriiBishchuk/a715-72g-power-tuning/releases/tag/v1.0.0)
+(md5 `3f7b1bc4ea9ecf0f9a45cdce5268f0dc`).
+
 ```sh
-sudo apt install ./a715-72g-power-tuning_1.0.0_all.deb   # from the release assets
+sudo apt-get install -y --no-install-recommends \
+  -o Dpkg::Options::=--force-confold ./a715-72g-power-tuning_1.0.0_all.deb
 # or build it:
 dpkg-buildpackage -us -uc -b
 ```
+
+Both flags come from actually running this install on the target machine rather
+than from caution, and both matter on a host that got the files by hand first:
+
+- `--no-install-recommends`: the package has `Recommends: a715-72g-nvidia-tuning
+  (= 1.0.0)`, and a plain `sudo apt install ./…deb` with the default
+  `APT::Install-Recommends` pulls it in. In `integrated` mode that package is
+  not needed: the dGPU is off the PCI bus and the iGPU undervolt planes are
+  disabled (`IGPU_MSR=0`).
+- `--force-confold`: if `/etc/a715-power/config.env` was placed manually, dpkg
+  has no conffile record for it and treats it as "a file on system created by
+  you or by a script", so it asks `*** config.env (Y/I/N/O/D/Z) [default=N] ?`.
+  `DEBIAN_FRONTEND=noninteractive` does **not** suppress that question, so the
+  install hangs forever in a non-interactive session (ssh, CI, script). With
+  `--force-confold` dpkg says `Using current old file as you requested` and
+  leaves the maintainer's copy next to it as `config.env.dpkg-dist`; none of the
+  configured values change (the md5 of `config.env` is identical before and
+  after).
 
 The package ships `/etc/a715-power/config.env` as a conffile and enables
 `a715-cpu-tune.service`. It deliberately does **not** auto-enable
