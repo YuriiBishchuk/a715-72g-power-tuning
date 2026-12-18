@@ -1,0 +1,21 @@
+#!/bin/sh
+# postinst-чернетка (пакунок ще не збирається). dh_installsystemd сам робить
+# enable юніта; тут лише перечитуємо udev і застосовуємо стан одразу, щоб не
+# перезавантажуватися ради першого застосування андервольту/PL1.
+set -e
+
+if [ "$1" = configure ]; then
+    udevadm control --reload 2>/dev/null || true
+    systemctl --no-reload restart a715-cpu-tune.service 2>/dev/null || true
+    # a715-profile-watch — ОПЦІЙНИЙ (dh_installsystemd його не вмикає, див.
+    # debian/rules). Тому звідси ні `enable`, ні запуску. Але якщо користувач уже
+    # увімкнув його сам, то після оновлення пакета в пам'яті сидів би старий
+    # код слухача — перечіплюємо юніт лише за умови, що він і так активний.
+    if systemctl is-active --quiet a715-profile-watch.service 2>/dev/null; then
+        systemctl --no-reload restart a715-profile-watch.service 2>/dev/null || true
+    fi
+fi
+
+#DEBHELPER#
+
+exit 0

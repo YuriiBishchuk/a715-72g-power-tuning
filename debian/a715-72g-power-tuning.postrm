@@ -1,0 +1,20 @@
+#!/bin/sh
+# postrm-чернетка. ПАКУНОК СВІДОМО НЕ повертає сам ні thermald, ні автозапуск:
+# вилучення пакета не повинно раптово міняти тепловий захист і зривати сесію.
+# Повний відкат — окрема команда, див. README.md -> "Rollback".
+set -e
+
+case "$1" in
+    remove|disappear)
+        udevadm control --reload 2>/dev/null || true
+        # Виняток саме для цього юніта: його вилучено з обробки
+        # dh_installsystemd (debian/rules), тож debhelper сам не прибере
+        # посилання multi-user.target.wants на вже видалений файл — тож systemd
+        # на кожному завантаженні скаржився б на відсутній юніт.
+        systemctl disable --now a715-profile-watch.service >/dev/null 2>&1 || true
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

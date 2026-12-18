@@ -1,0 +1,136 @@
+#!/bin/sh
+# /usr/lib/a715-power/a715-thermald-rapl
+#
+# Ідемпотентне прибнання/повернення RAPL-пристрою з порядку компенсації
+# thermald, щоб thermald не переписував наш PL1 (constraint_0_power_limit_uw).
+#
+# ЧОМУ ЦЕ ЗАРОБІТАЄ (перевірено на хості, не на чутці):
+#   * thermald 2.5.6 запускається як
+#       /usr/sbin/thermald --systemd --dbus-enable --adaptive
+#   * RAPL-керування в thermald — це НЕ охолоджувальний пристрій із
+#     /sys/class/thermal (жодного cooling_device з ім'ям rapl_controller чи
+#     intel_pstate на цій машині немає), а ВНУТРІШНІЙ клас `rapl_controller`,
+#     який пише constraint_0_power_limit_uw напряму. Це підтверджено рядками
+#     бінарника: "rapl_controller", "rapl_controller_dram",
+#     "cthd_sysfs_cdev_rapl::read_ppcc_power_limits", "_power_limit_uw".
+#   * /etc/thermald/thermal-cpu-cdev-order.xml (508 B, conffile thermald,
+#     md5 6bbb6d648ba2c70b9635e843818beebb) перелічує ці пристрої; його власний
+#     коментар каже: "There is a default already implemented in the code, but
+#     this file can be used to change order". Тобто це штатний механізм.
+#   * Файл плаский: по одному <CoolingDevice>...</CoolingDevice> на рядок,
+#     тому вилучення = видалення одного рядка.
+#
+# ЩО ЛИШАЄТЬСЯ ЗАХИТОМ: у файлі після вилучення залишаються intel_pstate (inert
+# на цьому SKU), intel_powerclamp, cpufreq (інертний) і Processor (ACPI
+# processor_thermal — реальний cdev, cur_state 0..10). Плюс незмінний
+# апаратний TCC/PROCHOT із BIOS і критичні trip-point'и ядра.
+#
+# Використання:
+#   sudo a715-thermald-rapl strip     # прибрати rapl_controller (+ бекап з md5)
+#   a715-thermald-rapl status         # що зараз у файлі, чи є бекап
+#   sudo a715-thermald-rapl restore   # повернути з бекапа
+#   sudo a715-thermald-rapl factory   # повернути з conffile-бекапа dpkg
+#
+# Після strip/restore обов'язково: systemctl restart thermald
+#
+# SPDX-License-Identifier: MIT
+
+set -u
+
+ORDER=/etc/thermald/thermal-cpu-cdev-order.xml
+BACKUP_DIR=/var/lib/a715-power
+BACKUP=$BACKUP_DIR/thermal-cpu-cdev-order.xml.orig
+TAG=a715-thermald-rapl
+
+log() {
+    logger -t "$TAG" -- "$*" 2>/dev/null
+    printf '[%s] %s\n' "$TAG" "$*"
+    return 0
+}
+
+need_root() {
+    if [ "$(id -u)" != 0 ]; then
+        log "потрібен root (sudo)"
+        exit 1
+    fi
+    return 0
+}
+
+md5() { md5sum "$1" 2>/dev/null | cut -d' ' -f1; }
+
+status() {
+    printf 'файл    : %s\n' "$ORDER"
+    printf 'md5      : %s\n' "$(md5 "$ORDER")"
+    if grep -q '>rapl_controller<' "$ORDER" 2>/dev/null; then
+        printf 'rapl     : ПРИСУТНІЙ у списку (thermald може переписувати PL1)\n'
+    else
+        printf 'rapl     : ПРИБРАНИЙ (PL1 належить a715-cpu-tune)\n'
+    fi
+    # sed, а не grep -o | tr: інакше в список потрапляє хвостик тегу
+    # («CoolingDevice>rapl_controller») замість голого імені пристрою.
+    printf 'вміст    : %s\n' "$(sed -n 's:.*<CoolingDevice>\([^<]*\).*:\1:p' "$ORDER" 2>/dev/null | tr '\n' ' ')"
+    if [ -f "$BACKUP" ]; then
+        printf 'бекап    : %s md5=%s\n' "$BACKUP" "$(md5 "$BACKUP")"
+    else
+        printf 'бекап    : відсутній (%s)\n' "$BACKUP"
+    fi
+    return 0
+}
+
+strip() {
+    need_root
+    [ -f "$ORDER" ] || { log "$ORDER не існує — нічого робити (thermald без order-file має вбудований порядок зі rapl_controller всередині коду!)"; exit 1; }
+    mkdir -p "$BACKUP_DIR"
+    if [ ! -f "$BACKUP" ]; then
+        cp -a "$ORDER" "$BACKUP" || { log "не вдалося створити $BACKUP"; exit 1; }
+        log "бекап: $BACKUP md5=$(md5 "$BACKUP")"
+    else
+        log "бекап уже існує: $BACKUP md5=$(md5 "$BACKUP") (не перезаписуємо)"
+    fi
+    if grep -q '>rapl_controller<' "$ORDER"; then
+        sed -i '/>rapl_controller</d' "$ORDER" || { log "sed failed"; exit 1; }
+        log "rapl_controller прибрано з $ORDER (новий md5=$(md5 "$ORDER"))"
+        log "не забудь: systemctl restart thermald"
+    else
+        log "rapl_controller вже прибраний — без змін"
+    fi
+    return 0
+}
+
+restore() {
+    need_root
+    [ -f "$BACKUP" ] || { log "$BACKUP відсутній — пробуй 'factory'"; exit 1; }
+    cp -a "$BACKUP" "$ORDER" || { log "restore failed"; exit 1; }
+    log "порядок компенсації повернуто з бекапа (md5=$(md5 "$ORDER"))"
+    log "не забудь: systemctl restart thermald"
+    return 0
+}
+
+# Остання лінія відкату: дістаємо оригінальний conffile з самого пакета
+# thermald, навіть якщо наш бекап втрачено.
+factory() {
+    need_root
+    T=$(mktemp -d) || exit 1
+    dpkg-deb -x "$(ls /var/cache/apt/archives/thermald_*.deb 2>/dev/null | head -1)" "$T" 2>/dev/null
+    SRC="$T/etc/thermald/thermal-cpu-cdev-order.xml"
+    if [ ! -f "$SRC" ]; then
+        log "кеш .deb thermald не знайдено — зроби: apt-get install --reinstall thermald"
+        rm -rf "$T"
+        exit 1
+    fi
+    cp -a "$SRC" "$ORDER"
+    log "повернуто з пакета thermald (md5=$(md5 "$ORDER")); очікуємо 6bbb6d648ba2c70b9635e843818beebb"
+    rm -rf "$T"
+    log "не забудь: systemctl restart thermald"
+    return 0
+}
+
+case "${1:-status}" in
+    strip)   strip ;;
+    restore) restore ;;
+    factory) factory ;;
+    status)  status ;;
+    *)       printf 'usage: %s {status|strip|restore|factory}\n' "$0"; exit 1 ;;
+esac
+
+exit 0

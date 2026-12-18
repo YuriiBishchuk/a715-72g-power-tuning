@@ -1,0 +1,592 @@
+#!/bin/sh
+# /usr/lib/a715-power/a715-cpu-tune
+#
+# Подієвий (event-driven) профілювальник CPU/GPU для Acer Aspire A715-72G
+# (i7-8750H, Pop!_OS 24.04). БЕЗ циклів опитування: скрипт виконується
+# ОДНОРАЗОВО на подію, потім процес завершується.
+#
+#   завантаження -> a715-cpu-tune.service   (Type=oneshot, WantedBy=multi-user.target)
+#   AC вставлено/витягнуто
+#                -> udev 99-a715-cpu-tune.rules (TAG+="systemd", SYSTEMD_WANTS)
+#   після сну    -> /usr/lib/systemd/system-sleep/60-a715-cpu-tune
+#                   (повторно тригерить uevent ACAD, тобто той самий udev-шлях)
+#
+# Безпечні межі (валідовано ROUND4.md §4.12–§4.14):
+#   MSR 0x150: Core -175 mV, Cache -125 mV; площина 1 (iGPU) = 0 — не чіпається
+#   PL1 = 32 W (AC/balanced), 15 W (батарея, power-saver); PL2 і time_window НЕ чіпаються
+#   no_turbo = 0 і scaling_max_freq = 4100000 ЗАВЖДИ (інакше 1–2 потоки не бустяться)
+#   Тепловий захист: hardware TCC/PROCHOT (недісяжний) + thermald без rapl_controller
+#   (його `Processor`, `intel_powerclamp` і `max_perf_pct` лишаються активними).
+#
+# Скрипт ЗАВЖДИ виходить з rc=0: завантаження й обробка udev-події не повинні
+# рватися через наш збій.
+#
+# SPDX-License-Identifier: MIT
+
+set -u
+
+CONF_DIR=/etc/a715-power
+CONF_FILE=$CONF_DIR/config.env
+DISABLE_FILE=$CONF_DIR/disable
+TAG=a715-cpu-tune
+
+# ---------------------------------------------------------------------------
+# Аргументи
+# ---------------------------------------------------------------------------
+ACTION=apply
+# Мультикол-семантика: /usr/bin/a715-power-status — це ТОЙ САМИЙ файл (симлінк),
+# і викликаний без аргументів він мусить показувати стан, а не застосовувати:
+# інакше «a715-power-status» під звичайним користувачем мовчки виходить із rc=0.
+# Явний прапорець завжди перебиває ім'я, тож a715-power-status --apply працює як
+# a715-cpu-tune --apply.
+case "${0##*/}" in
+    a715-power-status) ACTION=status ;;
+esac
+case "${1:-}" in
+    "")        : ;;
+    --apply)   ACTION=apply ;;
+    --status)  ACTION=status ;;
+    --dry-run) ACTION=dry ;;
+    *)         ACTION=help ;;
+esac
+
+# ---------------------------------------------------------------------------
+# Лог і вивід
+# ---------------------------------------------------------------------------
+# У режимі --dry-run у журнал НЕ пишемо взагалі: інакше тест гілок (і будь-який
+# ручний dry-run) забруднив би journalctl рядками на кшталт «PL1 = 32000000 uW»,
+# які виглядають як справжнє застосування — а саме за ними ми потім шукаємо
+# реальні події. Замість журналу dry-run пише помітний DRYLOG у stderr.
+log() {
+    if [ "$ACTION" = dry ]; then
+        printf '  DRYLOG %s\n' "$*" >&2
+        return 0
+    fi
+    logger -t "$TAG" -- "$*" 2>/dev/null
+    if [ -t 1 ] && [ "$VERBOSE" = 1 ]; then
+        printf '[%s] %s\n' "$TAG" "$*"
+    fi
+    return 0
+}
+
+say() { printf '%s\n' "$*"; return 0; }
+
+# ---------------------------------------------------------------------------
+# Конфіг: типові значення -> source conffile -> валідація
+#
+# Типові значення свідомо дублюють config.env: якщо conffile пошкоджено або
+# видалено, система мусить лишитися в уже протестованому безпечному стані,
+# а не в невідомому.
+# ---------------------------------------------------------------------------
+CORE_MSR=0x80000011e9a00000
+CACHE_MSR=0x80000211f0000000
+# Площини iGPU (plane 1 GT + plane 4 iGPU Unslice). 0 = НЕ писати нічого.
+# Типово вимкнено, бо виміряного виграшу немає (ROUND4 §5.7).
+IGPU_MSR=0
+IGPU_UNSLICE_MSR=0
+PL_AC_BALANCED=32000000
+PL_AC_PERF=45000000
+PL_BAT=15000000
+PL_POWER_SAVER=15000000
+PL_BAT_HYBRID=15000000
+MAX_FREQ_KHZ=4100000
+NO_TURBO=0
+EPP_AC=balance_performance
+EPP_POWER_SAVER=balance_power
+EPP_BAT=balance_power
+EPP_PERF=balance_performance
+TCC_OFFSET_ENABLED=0
+TCC_OFFSET=0
+WOL_DISABLE_ON_BAT=1
+WOL_AC_ENABLE=1
+WOL_IFACE_GLOB='en*'
+GPU_AWARE_TDP=1
+GPU_AUTO_SWITCH=0
+RAPL_PATH=/sys/class/powercap/intel-rapl:0
+AC_PATH=/sys/class/power_supply/ACAD
+PSTATE_PATH=/sys/devices/system/cpu/intel_pstate
+STATE_DIR=/var/lib/a715-power
+VERBOSE=0
+
+if [ -r "$CONF_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$CONF_FILE" 2>/dev/null || log "WARNING: $CONF_FILE has syntax errors; defaults in use"
+else
+    log "WARNING: $CONF_FILE not readable; defaults in use"
+fi
+
+is_uint() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+is_hex()  { case "${1:-}" in 0x[0-9a-fA-F]*) return 0 ;; *) return 1 ;; esac; }
+num_or()  { is_uint "$1" && printf '%s' "$1" || printf '%s' "$2"; }
+hex_or()  { is_hex "$1" && printf '%s' "$1" || printf '%s' "$2"; }
+
+# igpu_or_zero VALUE PLANE_NIBBLE — 0 (вимкнено) або валідний OC-mailbox cmd.
+# 64-бітну арифметику в dash НЕ використовуємо: значення з бітом 63 переповнюють
+# signed long, тому валідуємо рядок як рядок. Вимагаємо: 16 ніблів, біт 63
+# (write-enable) = 1, і нібл площини (6-й) рівний очікуваному. Повертає 0 і
+# rc=1, якщо значення не валідне — тобто найгірше, що може статися при
+# одруківці в config.env, це «не писати в площину».
+igpu_or_zero() {
+    case "${1:-}" in 0|00|0x0|0x0000000000000000) printf '0'; return 0 ;; esac
+    is_hex "$1" || { printf '0'; return 1; }
+    _b=${1#0[xX]}
+    [ ${#_b} -eq 16 ] || { printf '0'; return 1; }
+    case $_b in
+        [89aAbBcCdDeEfF][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]"$2"[0-9a-fA-F][0-9a-fA-F]*)
+            printf '%s' "$1"; return 0 ;;
+    esac
+    printf '0'
+    return 1
+}
+
+PL_AC_BALANCED=$(num_or "$PL_AC_BALANCED" 32000000)
+PL_AC_PERF=$(num_or "$PL_AC_PERF" 45000000)
+PL_BAT=$(num_or "$PL_BAT" 15000000)
+PL_POWER_SAVER=$(num_or "$PL_POWER_SAVER" 15000000)
+PL_BAT_HYBRID=$(num_or "$PL_BAT_HYBRID" 15000000)
+MAX_FREQ_KHZ=$(num_or "$MAX_FREQ_KHZ" 4100000)
+NO_TURBO=$(num_or "$NO_TURBO" 0)
+TCC_OFFSET=$(num_or "$TCC_OFFSET" 0)
+CORE_MSR=$(hex_or "$CORE_MSR" 0x80000011e9a00000)
+CACHE_MSR=$(hex_or "$CACHE_MSR" 0x80000211f0000000)
+_igpu_raw=$IGPU_MSR
+_igpuu_raw=$IGPU_UNSLICE_MSR
+IGPU_MSR=$(igpu_or_zero "$_igpu_raw" 1) \
+    || log "WARNING: IGPU_MSR='$_igpu_raw' is not a plane-1 OC-mailbox value -> disabled (0)"
+IGPU_UNSLICE_MSR=$(igpu_or_zero "$_igpuu_raw" 4) \
+    || log "WARNING: IGPU_UNSLICE_MSR='$_igpuu_raw' is not a plane-4 value -> disabled (0)"
+case "$VERBOSE" in 0|1) : ;; *) VERBOSE=0 ;; esac
+case "$GPU_AWARE_TDP" in 0|1) : ;; *) GPU_AWARE_TDP=1 ;; esac
+case "$GPU_AUTO_SWITCH" in 0|1) : ;; *) GPU_AUTO_SWITCH=0 ;; esac
+
+# ---------------------------------------------------------------------------
+# Допоміжні функції
+# ---------------------------------------------------------------------------
+
+# w PATH VALUE — запис у sysfs. У режимі --dry-run лише друкує намір.
+w() {
+    if [ "$ACTION" = dry ]; then
+        say "  DRY-WRITE: echo $2 > $1"
+        return 0
+    fi
+    if printf '%s\n' "$2" > "$1" 2>/dev/null; then
+        return 0
+    fi
+    log "WARN: cannot write '$2' -> $1"
+    return 1
+}
+
+# Список CPU з cpufreq (на цьому SKU всі 12 мають власний policy через HWP).
+cpus() {
+    for d in /sys/devices/system/cpu/cpu[0-9]*; do
+        [ -d "$d/cpufreq" ] && printf '%s\n' "$d"
+    done
+    return 0
+}
+
+# Агрегація per-CPU sysfs-файла у вигляд "<значення> x<кількість>".
+agg() {
+    cpus | while read -r c; do
+        cat "$c/$1" 2>/dev/null
+    done | sort | uniq -c | awk '{printf "%s x%s ", $2, $1}'
+    return 0
+}
+
+# Читаємо активний профіль. Глобальні: PROFILE (збалансовано до трьох імен)
+# і PROF_SRC (звідки саме прочитали — для --status і журналу).
+#
+# Порядок: D-Bus net.hadess.PowerProfiles (нижній регістр, COSMIC/Cosmic Applet
+# пишуть саме туди) -> CLI system76-power profile (legacy імена Battery/
+# Balanced/Performance) -> unknown.
+PROFILE=unknown
+PROF_SRC=none
+read_profile() {
+    # busctl виводить «s "balanced"» — тип і лапки треба зняти, інакше
+    # порівняння нижче ніколи не спрацює (перевірено живим запуском).
+    p=$(busctl --system --no-pager get-property net.hadess.PowerProfiles \
+          /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null \
+        | awk '{print $NF}' | tr -d '"')
+    case "$p" in
+        power-saver|balanced|performance)
+            PROFILE=$p; PROF_SRC=net.hadess.PowerProfiles; return 0 ;;
+    esac
+    p=$(system76-power profile 2>/dev/null | sed -n 's/^Power Profile: *//p' | tr 'A-Z' 'a-z')
+    case "$p" in battery) p=power-saver ;; esac
+    case "$p" in
+        power-saver|balanced|performance)
+            PROFILE=$p; PROF_SRC='system76-power CLI'; return 0 ;;
+    esac
+    PROFILE=unknown; PROF_SRC=none
+    return 1
+}
+
+graphics_mode() { system76-power graphics 2>/dev/null | sed -n '$p'; return 0; }
+graphics_power() { system76-power graphics power 2>/dev/null | sed -n '$p'; return 0; }
+
+# dGPU знаходимо ДИНАМІЧНО: будь-який PCI-пристрій vendor 0x10de з класом
+# 0x0300 (VGA) або 0x0302 (3D controller). Без хардкоду BDF.
+# Формат рядка: "BDF runtime_status driver enable"
+dgpu_lines() {
+    for d in /sys/bus/pci/devices/*; do
+        [ -r "$d/vendor" ] || continue
+        [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+        cls=$(cat "$d/class" 2>/dev/null)
+        case "$cls" in 0x0300*|0x0302*) ;; *) continue ;; esac
+        drv=$(basename "$(readlink "$d/driver" 2>/dev/null)" 2>/dev/null)
+        [ -n "$drv" ] || drv=none
+        printf '%s %s %s %s\n' "$(basename "$d")" \
+            "$(cat "$d/power/runtime_status" 2>/dev/null || echo no-rp)" \
+            "$drv" "$(cat "$d/enable" 2>/dev/null || echo n/a)"
+    done
+    return 0
+}
+
+# rc=0, якщо dGPU реально жива: runtime_status=active АБО прив'язаний
+# nvidia-драйвер. У режимі integrated пристрій 0x10de взагалі не
+# з'являється на PCI-шині (перевірено на хості), тому функція повертає rc=1.
+dgpu_active() {
+    for d in /sys/bus/pci/devices/*; do
+        [ -r "$d/vendor" ] || continue
+        [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+        cls=$(cat "$d/class" 2>/dev/null)
+        case "$cls" in 0x0300*|0x0302*) ;; *) continue ;; esac
+        case "$(cat "$d/power/runtime_status" 2>/dev/null)" in active) return 0 ;; esac
+        case "$(basename "$(readlink "$d/driver" 2>/dev/null)" 2>/dev/null)" in nvidia*) return 0 ;; esac
+    done
+    return 1
+}
+
+# ---------------------------------------------------------------------------
+# Рішення: який PL1/EPP застосовувати
+# ---------------------------------------------------------------------------
+decide() {
+    case "$1" in
+        0)
+            D_WHY=on-battery
+            if [ "$GPU_AWARE_TDP" = 1 ] && [ "$3" = active ]; then
+                D_PL=$PL_BAT_HYBRID; D_WHY="$D_WHY+dgpu-active"
+            else
+                D_PL=$PL_BAT
+            fi
+            D_EPP=$EPP_BAT
+            ;;
+        *)
+            case "$2" in
+                power-saver) D_PL=$PL_POWER_SAVER; D_EPP=$EPP_POWER_SAVER; D_WHY="ac+power-saver" ;;
+                performance) D_PL=$PL_AC_PERF;     D_EPP=$EPP_PERF;        D_WHY="ac+performance" ;;
+                *)           D_PL=$PL_AC_BALANCED; D_EPP=$EPP_AC;          D_WHY="ac+balanced" ;;
+            esac
+            ;;
+    esac
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# Застосування
+# ---------------------------------------------------------------------------
+apply_msr() {
+    if [ "$ACTION" = dry ]; then
+        say "  DRY-WRITE: modprobe msr"
+        say "  DRY-WRITE: wrmsr -p 0 0x150 $CORE_MSR   # plane 0 Core"
+        say "  DRY-WRITE: wrmsr -p 0 0x150 $CACHE_MSR  # plane 2 Cache"
+        [ "$IGPU_MSR" = 0 ] || \
+            say "  DRY-WRITE: wrmsr -p 0 0x150 $IGPU_MSR  # plane 1 GT (iGPU)"
+        [ "$IGPU_UNSLICE_MSR" = 0 ] || \
+            say "  DRY-WRITE: wrmsr -p 0 0x150 $IGPU_UNSLICE_MSR  # plane 4 iGPU Unslice"
+        if [ "$IGPU_MSR" != 0 ] || [ "$IGPU_UNSLICE_MSR" != 0 ]; then
+            say "  DRY-WRITE: wrmsr -p 0 0x150 $CORE_MSR   # re-assert plane 0"
+            say "  DRY-WRITE: wrmsr -p 0 0x150 $CACHE_MSR  # re-assert plane 2"
+        fi
+        return 0
+    fi
+    if ! modprobe msr 2>/dev/null; then
+        [ -e /dev/cpu/0/msr ] || { log "SKIP MSR: /dev/cpu/0/msr absent (modprobe msr failed)"; return 1; }
+    fi
+    if ! command -v wrmsr >/dev/null 2>&1; then
+        log "SKIP MSR: wrmsr absent (package msr-tools)"
+        return 1
+    fi
+    wrmsr -p 0 0x150 "$CORE_MSR"  2>/dev/null || log "WARN: wrmsr core $CORE_MSR failed"
+    wrmsr -p 0 0x150 "$CACHE_MSR" 2>/dev/null || log "WARN: wrmsr cache $CACHE_MSR failed"
+    # Площини iGPU — лише якщо ввімкнено в config.env (типово 0 = нічого не
+    # пишемо, поведінка біт-в-біт як до появи цих змінних). Порядок — той самий,
+    # що й у валідованому прогоні ROUND4 §5.7: core, cache, plane1, plane4, а
+    # потім ще раз core/cache (re-assert). Read-back MSR 0x150 на цьому SKU
+    # завжди 0x0, тож повторний запис — єдиний доступний доказ утримання.
+    # (Було одне спостереження, ніби 0x15A віддає поле Core-зміщення, але воно
+    # НЕ відтворилося при повторній спробі — див. ROUND4 §5.7i. На цей доказ
+    # покладатися не можна.)
+    if [ "$IGPU_MSR" != 0 ] || [ "$IGPU_UNSLICE_MSR" != 0 ]; then
+        [ "$IGPU_MSR" = 0 ] || \
+            wrmsr -p 0 0x150 "$IGPU_MSR" 2>/dev/null || log "WARN: wrmsr igpu $IGPU_MSR failed"
+        [ "$IGPU_UNSLICE_MSR" = 0 ] || \
+            wrmsr -p 0 0x150 "$IGPU_UNSLICE_MSR" 2>/dev/null \
+                || log "WARN: wrmsr igpu-unslice $IGPU_UNSLICE_MSR failed"
+        wrmsr -p 0 0x150 "$CORE_MSR"  2>/dev/null || log "WARN: wrmsr core (re-assert) failed"
+        wrmsr -p 0 0x150 "$CACHE_MSR" 2>/dev/null || log "WARN: wrmsr cache (re-assert) failed"
+        log "MSR iGPU planes written: plane1=$IGPU_MSR plane4=$IGPU_UNSLICE_MSR"
+    fi
+    return 0
+}
+
+# ЗАГОТОВКА (типово вимкнена). MSR 0x1A2 = IA32_TEMPERATURE_TARGET:
+# bits 23:16 Temperature Target, bits 29:24 TCC Offset. Робимо
+# read-modify-write ТІЛЬКИ поля offset — як у system76-power
+# src/daemon/profiles.rs. Маску зсуваємо, а не константимо 64-бітне
+# літеральне значення (щоб не було переповнення signed long у dash).
+apply_tcc_offset() {
+    [ "$TCC_OFFSET_ENABLED" = 1 ] || return 0
+    command -v rdmsr >/dev/null 2>&1 || { log "SKIP TCC offset: rdmsr absent"; return 0; }
+    cur=$(rdmsr -p 0 0x1a2 2>/dev/null) || { log "SKIP TCC offset: read 0x1A2 failed"; return 0; }
+    is_hex "0x$cur" || { log "SKIP TCC offset: unexpected rdmsr output '$cur'"; return 0; }
+    mask=$(( ~(0x3F << 24) ))
+    val=$(( (0x$cur & mask) | ((TCC_OFFSET & 0x3F) << 24) ))
+    if [ "$ACTION" = dry ]; then
+        say "  DRY-WRITE: wrmsr -p 0 0x1a2 $(printf '%x' "$val")   # було 0x$cur"
+        return 0
+    fi
+    if wrmsr -p 0 0x1a2 "$(printf '%x' "$val")" 2>/dev/null; then
+        log "TCC offset = $TCC_OFFSET (0x1A2: 0x$cur -> 0x$(printf '%x' "$val"))"
+    else
+        log "WARN: wrmsr 0x1A2 failed"
+    fi
+    return 0
+}
+
+apply_pl1() {
+    D_TARGET=$1
+    lim=$(cat "$RAPL_PATH/constraint_0_max_power_uw" 2>/dev/null)
+    if is_uint "$lim" && [ "$lim" != 0 ] && [ "$D_TARGET" -gt "$lim" ]; then
+        log "PL1 $D_TARGET > platform max $lim -> clamp to $lim"
+        D_TARGET=$lim
+    fi
+    if w "$RAPL_PATH/constraint_0_power_limit_uw" "$D_TARGET"; then
+        log "PL1 (constraint_0_power_limit_uw) = $D_TARGET uW"
+    fi
+    # constraint_0_time_window_us (27 983 872) і constraint_1_* (PL2) НЕ чіпаємо:
+    # ядра самі обирають вікно PL1-петлі, а PL2 лишається штатним бустом.
+    return 0
+}
+
+apply_freq() {
+    w "$PSTATE_PATH/no_turbo" "$NO_TURBO" || true
+    n=0
+    for c in $(cpus); do
+        w "$c/cpufreq/scaling_max_freq" "$MAX_FREQ_KHZ" && n=$((n + 1))
+    done
+    log "scaling_max_freq = $MAX_FREQ_KHZ kHz на $n CPU, no_turbo = $NO_TURBO"
+    return 0
+}
+
+apply_epp() {
+    want=$1
+    avail=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_available_preferences 2>/dev/null)
+    case " $avail " in
+        *" $want "*) : ;;
+        *) log "EPP '$want' відсутнє у available_preferences ('$avail') -> без змін"; return 1 ;;
+    esac
+    n=0
+    skipped=0
+    glist=""
+    for c in $(cpus); do
+        # intel_pstate приймає запис EPP лише під governor `powersave` (ROUND4 §5.7j,
+        # виміряно 2026-12-18): `system76-power profile performance` ставить
+        # `scaling_governor=performance`, і тоді кожен запис дає EINVAL — стабільно,
+        # не через гонку (повторна спроба вручну через 3 с теж rc=1).
+        # available_preferences на це НЕ вказує: той список не залежить від
+        # governor'а і під performance бреше. Тому фільтруємо за scaling_governor
+        # і пишемо ОДИН рядок замість 12 однакових WARN.
+        g=$(cat "$c/cpufreq/scaling_governor" 2>/dev/null)
+        if [ "$g" != powersave ]; then
+            skipped=$((skipped + 1))
+            case " $glist " in *" $g "*) : ;; *) glist="$glist $g" ;; esac
+            continue
+        fi
+        w "$c/cpufreq/energy_performance_preference" "$want" && n=$((n + 1))
+    done
+    if [ "$skipped" != 0 ]; then
+        gtxt=${glist# }
+        [ -n "$gtxt" ] || gtxt="невідомо"
+        log "EPP '$want' пропущено на $skipped CPU: scaling_governor=$gtxt (ядро приймає EPP лише під powersave)"
+    fi
+    log "EPP = $want на $n CPU"
+    return 0
+}
+
+# WOL — за зразком system76-driver/actions.py (ENERGYSTAR_WAKEONLAN_SCRIPT):
+# той самий фільтр en*, той самий виклик ethtool -s <iface> wol <d|g>.
+apply_wol() {
+    mode=$1
+    [ "$mode" = skip ] && return 0
+    command -v ethtool >/dev/null 2>&1 || { log "SKIP WOL: ethtool absent"; return 0; }
+    for d in /sys/class/net/*/; do
+        i=$(basename "$d")
+        case "$i" in $WOL_IFACE_GLOB) ;; *) continue ;; esac
+        if [ "$ACTION" = dry ]; then
+            say "  DRY-RUN: ethtool -s $i wol $mode"
+            continue
+        fi
+        if ethtool -s "$i" wol "$mode" >/dev/null 2>&1; then
+            log "WOL $i = $mode"
+        else
+            log "WOL $i: ethtool -s wol $mode відхилено (не підтримується) -> ігноруємо"
+        fi
+    done
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# --status: компактне читання стану (працює без root)
+# ---------------------------------------------------------------------------
+do_status() {
+    online=$(cat "$AC_PATH/online" 2>/dev/null || echo '?')
+    read_profile || true
+    gmode=$(graphics_mode)
+    gpower=$(graphics_power)
+    glines=$(dgpu_lines)
+    gpubusy=off
+    if [ -n "$glines" ]; then
+        if dgpu_active; then gpubusy=active; fi
+    fi
+    decide "$online" "$PROFILE" "$gpubusy"
+
+    case "$PROFILE" in
+        power-saver) want_epp=$EPP_POWER_SAVER ;;
+        performance) want_epp=$EPP_PERF ;;
+        *)           want_epp=$EPP_AC ;;
+    esac
+    [ "$online" = 0 ] && want_epp=$EPP_BAT
+
+    say "== a715-power status: Acer Aspire A715-72G =="
+    if [ "$online" = 1 ]; then
+        say "power      : AC (ACAD/online=1), BAT1=$(cat /sys/class/power_supply/BAT1/capacity 2>/dev/null || echo n/a)%"
+    else
+        say "power      : BATTERY (ACAD/online=$online), BAT1=$(cat /sys/class/power_supply/BAT1/capacity 2>/dev/null || echo n/a)%"
+    fi
+    say "profile    : $PROFILE  (джерело: $PROF_SRC)"
+    say "graphics   : ${gmode:-n/a}  |  dGPU power: ${gpower:-n/a}"
+    if [ -n "$glines" ]; then
+        say "nvidia PCI : $(printf '%s' "$glines" | tr '\n' ' ')"
+        say "             (формат: BDF runtime_status driver enable)"
+    else
+        say "nvidia PCI : немає на шині (dGPU повністю вимкнена — норма для integrated)"
+    fi
+    say "PL1        : $(cat "$RAPL_PATH/constraint_0_power_limit_uw" 2>/dev/null || echo n/a) uW   | ціль $D_PL uW ($D_WHY)"
+    say "PL2/window : $(cat "$RAPL_PATH/constraint_1_power_limit_uw" 2>/dev/null || echo n/a) uW / $(cat "$RAPL_PATH/constraint_0_time_window_us" 2>/dev/null || echo n/a) us  (не чіпаємо)"
+    say "no_turbo   : $(cat "$PSTATE_PATH/no_turbo" 2>/dev/null || echo n/a)  | ціль $NO_TURBO"
+    say "perf_pct   : max=$(cat "$PSTATE_PATH/max_perf_pct" 2>/dev/null || echo n/a)% min=$(cat "$PSTATE_PATH/min_perf_pct" 2>/dev/null || echo n/a)%"
+    say "scaling_max: $(agg cpufreq/scaling_max_freq) | ціль $MAX_FREQ_KHZ"
+    say "EPP        : $(agg cpufreq/energy_performance_preference) | ціль $want_epp"
+    say "MSR 0x150  : $(rdmsr -p 0 0x150 2>/dev/null || echo 'n/a (потрібен root)')  (read-back завжди 0x0 на цьому SKU)"
+    say "MSR 0x1A2  : $(rdmsr -p 0 0x1a2 2>/dev/null || echo 'n/a (потрібен root)')  TCC_OFFSET_ENABLED=$TCC_OFFSET_ENABLED TCC_OFFSET=$TCC_OFFSET"
+    # systemctl is-active / is-enabled самі дружать стан і повертають rc!=0
+    # для inactive/not-found, тому тут НЕ можна ставити `|| echo ?` — це
+    # додавало б окремий рядок «?» і ламало вирівнювання виводу.
+    for u in a715-cpu-tune.service thermald.service cpu-heatguard.service \
+             com.system76.PowerDaemon.service; do
+        st=$(systemctl is-active "$u" 2>/dev/null); st=${st:-n/a}
+        en=$(systemctl is-enabled "$u" 2>/dev/null); en=${en:-n/a}
+        say "unit       : $u = active:$st enabled:$en"
+    done
+    say "kill-switch: $([ -e "$DISABLE_FILE" ] && echo "ПРИСУТНІЙ ($DISABLE_FILE)" || echo відсутній)"
+    say "conf       : $CONF_FILE"
+    return 0
+}
+
+usage() {
+    cat <<'EOU'
+a715-cpu-tune АБО a715-power-status — подієвий профілювальник
+CPU/GPU для Acer Aspire A715-72G (обидва імена — один файл, симлінк)
+
+  --apply             застосувати андервольт + PL1 + частоти + EPP + WOL
+  (без аргументу)  = --apply для a715-cpu-tune, = --status для a715-power-status
+  --status        компактне читання поточного стану проти цілей (працює без root)
+  --dry-run       показати рішення БЕЗ запису; дозволені тестові override:
+                    A715_FORCE_ONLINE=0|1
+                    A715_FORCE_PROFILE=balanced|performance|power-saver
+                    A715_FORCE_GPU=active|off
+  --help | -h     ця довідка
+
+Kill-switch: створення /etc/a715-power/disable миттєво вимикає скрипт
+(працює навіть всередині udev і boot). Відкат усієї схеми — README.md -> "Rollback".
+EOU
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+case "$ACTION" in
+    help)   usage; exit 0 ;;
+    status) do_status; exit 0 ;;
+esac
+
+if [ -e "$DISABLE_FILE" ]; then
+    log "kill-switch $DISABLE_FILE присутній — нічого не застосовуємо (exit 0)"
+    exit 0
+fi
+
+if [ "$(id -u)" != 0 ]; then
+    if [ "$ACTION" = dry ]; then
+        log "NOTE: не root — dry-run лише для логіки рішень, sysfs-записи все одно пропущені"
+    else
+        log "не root — нічого не застосовуємо (exit 0)"
+        exit 0
+    fi
+fi
+
+if [ "$ACTION" != dry ]; then
+    mkdir -p "$STATE_DIR" 2>/dev/null || true
+fi
+
+# Тестові override ДОЗВОЛЕНІ ЛИШЕ у --dry-run: справжня подія не повинна бути
+# «виправдана» фіктивним online=0.
+if [ "$ACTION" = dry ]; then
+    ONLINE=${A715_FORCE_ONLINE:-$(cat "$AC_PATH/online" 2>/dev/null || echo 1)}
+    if [ -n "${A715_FORCE_PROFILE:-}" ]; then
+        PROFILE=$A715_FORCE_PROFILE
+        PROF_SRC=test-override
+    else
+        read_profile || true
+    fi
+    GPU=${A715_FORCE_GPU:-}
+else
+    ONLINE=$(cat "$AC_PATH/online" 2>/dev/null || echo 1)
+    read_profile || true
+    GPU=
+fi
+[ -n "$GPU" ] || { if dgpu_active; then GPU=active; else GPU=off; fi; }
+
+case "$ONLINE" in 0) ONLINE=0 ;; *) ONLINE=1 ;; esac
+case "$PROFILE" in battery) PROFILE=power-saver ;; esac
+case "$PROFILE" in power-saver|balanced|performance) : ;; *) PROFILE=balanced ;; esac
+
+decide "$ONLINE" "$PROFILE" "$GPU"
+
+# GPU_AUTO_SWITCH — вимикач «на майбутнє»: перемикання integrated <-> hybrid
+# РУКАМИ користувача, бо system76-power graphics ... вимагає reboot і рве сесію.
+if [ "$GPU_AUTO_SWITCH" = 1 ]; then
+    log "GPU_AUTO_SWITCH=1: скрипт УСЕ ОДНО не перемикатиме режим графіки (це рве сесію); перемикайте вручну: system76-power graphics <mode> && reboot"
+fi
+
+if [ "$ACTION" = dry ]; then
+    say "== dry-run: online=$ONLINE profile=$PROFILE dgpu=$GPU =="
+    say "  ціль    : PL1=$D_PL uW  EPP=$D_EPP  [$D_WHY]"
+fi
+log "рішення: online=$ONLINE profile=$PROFILE ($PROF_SRC) dgpu=$GPU -> PL1=$D_PL uW EPP=$D_EPP [$D_WHY]"
+
+apply_msr
+apply_tcc_offset
+apply_pl1 "$D_PL"
+apply_freq
+apply_epp "$D_EPP"
+
+if [ "$ONLINE" = 0 ]; then
+    if [ "$WOL_DISABLE_ON_BAT" = 1 ]; then apply_wol d; else apply_wol skip; fi
+else
+    if [ "$WOL_AC_ENABLE" = 1 ]; then apply_wol g; else apply_wol skip; fi
+fi
+
+[ "$ACTION" = dry ] && say "== dry-run: жодного запису не виконано =="
+log "done (PL1=$D_PL epp=$D_EPP max_freq=$MAX_FREQ_KHZ no_turbo=$NO_TURBO core=$CORE_MSR cache=$CACHE_MSR igpu=$IGPU_MSR igpu_unslice=$IGPU_UNSLICE_MSR gpu=$GPU graphics=$(graphics_mode))"
+exit 0

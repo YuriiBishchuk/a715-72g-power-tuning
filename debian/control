@@ -1,0 +1,67 @@
+Source: a715-72g-power-tuning
+Section: admin
+Priority: optional
+Maintainer: Yurii Bishchuk <13828463+YuriiBishchuk@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/YuriiBishchuk/a715-72g-power-tuning
+Vcs-Git: https://github.com/YuriiBishchuk/a715-72g-power-tuning.git
+Vcs-Browser: https://github.com/YuriiBishchuk/a715-72g-power-tuning
+# Коментар для майбутнього пакування:
+#   Дерево репозиторію вже є «дзеркалом FHS» (etc/, usr/), тому rules лише
+#   копіює його у debian/tmp, а dh_install/dh_installsystemd/dh_installudev
+#   розкладає по пакетах через debian/<package>.install.
+#   debhelper на цій машині НЕ встановлено (перевірено: `dh` відсутній),
+#   тому `dpkg-buildpackage` поки не пройдеться — це чернетка.
+
+Package: a715-72g-power-tuning
+Architecture: all
+Depends: ${misc:Depends}, msr-tools
+Recommends: ethtool, system76-power, a715-72g-nvidia-tuning (= ${binary:Version})
+Suggests: linux-tools-common
+Description: event-driven CPU power and undervolt tuning for Acer Aspire A715-72G
+ Applies the validated Core -175 mV / Cache -125 mV undervolt (Intel OC mailbox
+ MSR 0x150) together with RAPL PL1 of 32 W on AC and 15 W on battery, while
+ keeping Turbo enabled and scaling_max_freq at 4.1 GHz so that one- and
+ two-thread bursts still reach maximum frequency.
+ .
+ The units are deliberately event-driven: a oneshot systemd service on boot, a
+ udev rule on the ACAD power_supply change event, and a system-sleep hook that
+ re-triggers the uevent after resume. There is no polling loop and no required
+ daemon. The one long-lived process is optional and shipped disabled:
+ a715-profile-watch.service blocks on a D-Bus read of the native
+ com.system76.PowerDaemon PowerProfileSwitch signal (the only event that fires
+ on every profile-switch path, measured) and re-runs the apply when System76
+ overwrites scaling_max_freq, EPP and no_turbo. Without it everything else still
+ works; only a manual profile change would keep System76's own frequency ceiling.
+ .
+ Thermal protection is preserved: thermald stays enabled and keeps its
+ Processor, intel_powerclamp and max_perf_pct cooling devices; only its RAPL
+ cooling device is dropped from the compensation order so that it cannot
+ overwrite our PL1. Hardware TCC/PROCHOT from firmware is untouched.
+ .
+ Ships a715-power-status for a compact read-back of AC/Battery, profile, PL1,
+ no_turbo, scaling_max_freq, EPP, graphics mode and NVIDIA runtime status.
+ .
+ Target hardware: Acer Aspire A715-72G (Charmeleon_CFS, BIOS V1.26),
+ Intel Core i7-8750H, Pop!_OS 24.04. Values come from measured data, see
+ ROUND4.md sections 4.12 to 4.14 and 5.7 in the upstream notes.
+
+Package: a715-72g-nvidia-tuning
+Architecture: all
+Depends: ${misc:Depends}
+Description: NVIDIA GTX 1050 Ti power-management overrides for Acer Aspire A715-72G
+ Kernel module options for the discrete GPU, prepared the same way System76
+ ships them for its own laptops:
+ .
+  * blacklist and alias-off i2c_nvidia_gpu, which otherwise probes the
+    powered-off dGPU over SMBus and stalls boot;
+  * NVreg_DynamicPowerManagement=0x01 (coarse runtime PM) for Pascal GP107,
+    so the card drops into a low-power state and stays there over suspend.
+    0x02 (fine-grained Runtime D3cold) is intentionally NOT used on Pascal.
+ .
+ Both files are inert while system76-power keeps the machine in the
+ "integrated" graphics mode (the nvidia modules are blacklisted there and the
+ dGPU is not even enumerated on PCI). They matter only in "hybrid" or
+ "nvidia" mode, which the user switches manually because it requires a reboot.

@@ -1,0 +1,18 @@
+# артефакти пакування (debian/ чернетка, deb ще не збирається)
+debian/a715-72g-power-tuning/
+debian/a715-72g-nvidia-tuning/
+debian/tmp/
+debian/files
+debian/*.debhelper.log
+debian/*.substvars
+*.deb
+*.buildinfo
+*.changes
+
+# локальні артефакти перевірок (логи/дампи в репозиторій не потрапляють принципово)
+__pycache__/
+*.pyc
+*.log
+*.csv
+*.out
+*.orig

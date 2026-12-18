@@ -1,0 +1,28 @@
+[Unit]
+# Подієвий застосовувач андервольту + PL1/EPP/частот для A715-72G.
+# ОДИН і той самий юніт стартує з ТРЬОХ штатних приводів:
+#   1) завантаження  — WantedBy=multi-user.target
+#   2) AC +/−        — udev ENV{SYSTEMD_WANTS} (99-a715-cpu-tune.rules)
+#   3) після сну     — system-sleep hook повторно тригерить uevent ACAD
+Description=A715-72G CPU undervolt + PL1/EPP tuning (event-driven, no polling)
+# modules-load: MSR-модуль бажано мати до запису; PowerDaemon: щоб прочитати
+# активний профіль, а не впасти у fallback. Обидва — лише Ordering, без Wants,
+# щоб не затримувати boot і не створювати нову залежність від daemon-ів.
+After=systemd-modules-load.service com.system76.PowerDaemon.service
+# Kill-switch: якщо файл /etc/a715-power/disable існує — юніт навіть не стартує.
+ConditionPathExists=!/etc/a715-power/disable
+
+[Service]
+# ВАЖЛИВО: Type=oneshot БЕЗ RemainAfterExit.
+# Якщо поставити RemainAfterExit=yes, юніт лишався б «active» і повторний
+# запит від udev (ENV{SYSTEMD_WANTS}) НЕ перечитував би його — перемикання
+# AC→Battery не застосувало б новий PL1. Без RemainAfterExit юніт після
+# завершення стає inactive, і кожна наступна подія реально перечитує юніт.
+Type=oneshot
+ExecStart=/usr/lib/a715-power/a715-cpu-tune --apply
+# Скрипт сам нічого не логує у файл — все через logger(1) у journal.
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

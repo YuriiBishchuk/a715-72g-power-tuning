@@ -1,0 +1,186 @@
+#!/bin/sh
+# /usr/lib/a715-power/a715-profile-watch
+#
+# Резидентний слухач зміни профіля живлення для Acer Aspire A715-72G.
+# НЕ є опитуванням: блокується на читанні з D-Bus-сокета, CPU ~0, ~2 МБ RAM.
+#
+# Яку дірку закриває. a715-cpu-tune запускається з boot, udev-події ACAD і
+# sleep-хука. Перемикання профіля (COSMIC / `system76-power profile`) не генерує
+# ЖОДНОЇ з цих подій, а system76-power на ньому пише ВЛАСНУ стелю частот
+# (виміряно 2026-12-18, a715-profrace.py): Performance -> scaling_max_freq
+# 4 100 000, Balanced -> 2 200 000, Battery -> 2 050 000 + no_turbo=1 +
+# max_perf_pct=50, плюс власний EPP. Тобто перемикач у меню ламає головне в
+# налаштуванні: одно- і двопоточні сплески більше не доходять до 4.1 GHz.
+# PL1 при цьому НЕ чіпається (32 000 000 uW в усій вибірці) — тож псується
+# саме стеля частот, а не ліміт потужності.
+#
+# На що саме слухати (ВИМІРЯНО на живому хості, ROUND4.md §5.7h). Чотири шляхи
+# запису з монітором на системній шині дали таку таблицю:
+#
+#   шлях запису профіля            | PowerProfileSwitch | PropertiesChanged
+#   -------------------------------+--------------------+-------------------
+#   system76-power profile X (CLI) | ТАК                | НІ
+#   busctl set-property net.hadess | ТАК                | ТІЛЬКИ на net.hadess
+#   busctl set-property ...UPower  | ТАК                | ТІЛЬКИ на ...UPower
+#   busctl call com.system76 X     | ТАК                | НІ
+#   повтор того ж профіля (no-op)  | НІ                 | ДВА, на обох сумісностях
+#
+# Останній рядок — вирішальний: PropertiesChanged НЕ з'являється на реальному
+# CLI-перемиканні, але зато з'являється на перехід, якого не було взагалі. Тобто
+# він хибний удвічі — і як детектор зміни, і як підтвердження факту запису.
+# Рідний com.system76.PowerDaemon.PowerProfileSwitch прилітає на ВСІХ чотирьох
+# шляхах, які щось змінили, і мовчить на no-op — слухаємо його.
+# Payload ('Performance'/'Battery'/'Balanced') свідомо НЕ парсимо:
+# a715-cpu-tune --apply сам перечитує ActiveProfile, а жорсткий парсинг
+# розсипався б від зміни формату виводу монітора.
+#
+# Навіщо debounce. Виміряно (a715-profrace.py, вибірка 20 мс): system76-power
+# встигає записати sysfs у тому самому вікні, що й емітує сигнал, тож затримка
+# потрібна не стільки на захист від гонки, скільки на згортання серії сигналів в
+# ОДНЕ застосування — щоб застосувати остаточний профіль, а не проміжний. Це
+# trailing-edge debounce: на кожен сигнал пишемо у файл унікальну позначку часу
+# (date +%s%N), і лише той фоновий процес, чия позначка досі лежить у файлі, ви-
+# кликає --apply. Зауваження: debounce згортає сплески, але НЕ є обмежувачем
+# частоти.
+#
+# Чому busctl, а не gdbus: busctl походить із systemd (жорстка залежність наших
+# юнітів), фільтрує на боці шини (--match), і його правило прив'язане до
+# interface+member, а не до unique імені, тому виживає після рестарту демона.
+# gdbus monitor --dest запам'ятовує власника імені на старті (:1.22) і після
+# рестарту демона мовчки слухав би мертве з'єднання.
+#
+# Скрипт виходить з rc=0 у будь-якому відмовному випадку: юніт має
+# Restart=always, тому «немає монітора» — це повторна спроба, а не падіння.
+#
+# SPDX-License-Identifier: MIT
+
+set -u
+
+TAG=a715-profile-watch
+CONF_FILE=/etc/a715-power/config.env
+MATCH="type='signal',interface='com.system76.PowerDaemon',member='PowerProfileSwitch'"
+# /usr/bin/a715-cpu-tune — публічний шлях, який обіцяє README; /usr/lib/a715-power/…
+# — куди файл реально кладе пакет. Перебираємо обидва, бо ручна установка (README §3)
+# могла покласти лише один з них.
+APPLY=/usr/bin/a715-cpu-tune
+[ -x "$APPLY" ] || APPLY=/usr/lib/a715-power/a715-cpu-tune
+
+# ---------------------------------------------------------------------------
+# Конфіг (типові значення дублюють config.env, як і скрізь у цьому пакеті).
+# У спільному conffile імена свідомо з префіксом PROFILE_WATCH_ — файл читають
+# обидва скрипти, і голе DEBOUNCE_S колись хтось перезаписав би.
+# ---------------------------------------------------------------------------
+PROFILE_WATCH_DEBOUNCE_S=0.4
+PROFILE_WATCH_BACKOFF_S=2
+if [ -r "$CONF_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$CONF_FILE" 2>/dev/null || logger -t "$TAG" -- "WARNING: $CONF_FILE has syntax errors; defaults in use"
+fi
+DEBOUNCE_S=$PROFILE_WATCH_DEBOUNCE_S
+PROFILE_BACKOFF_S=$PROFILE_WATCH_BACKOFF_S
+# Дробове значення валідуємо рядком: суфікси на кшталт «400ms» — це справа
+# coreutils sleep, тому приймаємо лише «цифри + крапка + цифри».
+case "$DEBOUNCE_S" in
+    ''|*[!0-9.]*) DEBOUNCE_S=0.4 ;;
+    .) DEBOUNCE_S=0.4 ;;
+esac
+case "$PROFILE_BACKOFF_S" in
+    ''|*[!0-9]*) PROFILE_BACKOFF_S=2 ;;
+esac
+
+log() { logger -t "$TAG" -- "$*" 2>/dev/null; return 0; }
+
+# ---------------------------------------------------------------------------
+# Файл-генерація для trailing-edge debounce
+# ---------------------------------------------------------------------------
+# systemd дає нам RuntimeDirectory (root-owned, 0700, авто-прибирання). Для
+# ручного запуску — mktemp. Якщо не вдалося нічого, просто застосовуємо без
+# згортання (погане рішення краще за мертвий слухач).
+GENFILE=
+GEN_DIR_CREATED=0
+if [ -n "${RUNTIME_DIRECTORY:-}" ] && [ -d "$RUNTIME_DIRECTORY" ]; then
+    GENFILE=$RUNTIME_DIRECTORY/gen
+else
+    umask 077
+    d=$(mktemp -d "${TMPDIR:-/tmp}/a715-profile-watch.XXXXXX" 2>/dev/null) || d=
+    if [ -n "$d" ]; then
+        GENFILE=$d/gen
+        GEN_DIR_CREATED=1
+        trap '[ "$GEN_DIR_CREATED" = 1 ] && rm -rf "$(dirname "$GENFILE")"' EXIT INT TERM
+    fi
+fi
+[ -n "$GENFILE" ] || log "WARNING: немає writable RuntimeDirectory/TMPDIR — debounce вимкнено, --apply піде на кожен сигнал"
+
+cleanup() {
+    [ "$GEN_DIR_CREATED" = 1 ] && rm -rf "$(dirname "$GENFILE")" 2>/dev/null
+    exit 0
+}
+trap cleanup EXIT INT TERM
+
+# ---------------------------------------------------------------------------
+# Вибір монітора
+# ---------------------------------------------------------------------------
+have() { command -v "$1" >/dev/null 2>&1; }
+
+MON=''
+if have busctl; then
+    MON=busctl
+    SRC='busctl monitor --match'
+    set -- busctl --system --no-pager monitor --match="$MATCH"
+elif have gdbus; then
+    MON=gdbus
+    SRC='gdbus monitor --dest (обмеження: не переживає рестарт демона)'
+    set -- gdbus monitor --system --dest com.system76.PowerDaemon
+else
+    log "НЕМАЄ ані busctl, ані gdbus — слухач неможливий; виходжу"
+    exit 0
+fi
+
+cur_profile() {
+    have busctl || { printf 'n/a'; return 0; }
+    busctl --system --no-pager get-property net.hadess.PowerProfiles \
+        /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null \
+        | awk '{print $NF}' | tr -d '"'
+}
+
+do_apply() {
+    # a715-cpu-tune сам перевіряє kill-switch, root і сам логує своє рішення,
+    # тому тут лише запуск + факт реакції в журнал під нашим тегом.
+    log "профіль змінився -> $APPLY --apply (зараз ActiveProfile=$(cur_profile))"
+    "$APPLY" --apply
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# Читацький цикл. Окремою функцією, бо ліву частину конвеєра має замінити
+# сам монітор, а стан debounce мусить жити в процесі, який читає.
+# ---------------------------------------------------------------------------
+read_loop() {
+    while IFS= read -r line; do
+        case "$line" in
+            *PowerProfileSwitch*) : ;;
+            *) continue ;;
+        esac
+        log "сигнал PowerProfileSwitch (джерело: $SRC)"
+        if [ -z "$GENFILE" ]; then
+            do_apply
+            continue
+        fi
+        gen=$(date +%s%N)
+        printf '%s\n' "$gen" > "$GENFILE" 2>/dev/null || { do_apply; continue; }
+        ( sleep "$DEBOUNCE_S" 2>/dev/null
+          [ "$(cat "$GENFILE" 2>/dev/null)" = "$gen" ] && do_apply ) &
+    done
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+# «$@» розгортається у вже обраний вище монітор; конвеєр сам форкає обидва боки,
+# тому жодного exec у поточному шелі тут немає (це була б підміна процесу).
+while : ; do
+    "$@" 2>/dev/null | read_loop
+    log "потік сигналів завершився (монітор: $MON) — перечіпляю через ${PROFILE_BACKOFF_S} с"
+    sleep "$PROFILE_BACKOFF_S"
+done

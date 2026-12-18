@@ -1,0 +1,2 @@
+etc/modprobe.d/a715-nvidia-i2c.conf etc/modprobe.d/
+etc/modprobe.d/a715-nvidia-pm.conf etc/modprobe.d/

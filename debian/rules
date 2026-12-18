@@ -1,0 +1,18 @@
+#!/usr/bin/make -f
+# Чернетка: debhelper на машині не встановлено, збірку НЕ перевірено.
+# Дерево репозиторію вже є дзеркалом FHS, тому dh_install бере шляхи
+# відносно кореня вихідників (див. debian/*.install).
+
+export DH_VERBOSE = 1
+
+%:
+	dh $@
+
+# a715-profile-watch.service — єдиний резидентний юніт пакета, і він ОПЦІЙНИЙ:
+# dh_installsystemd обробляє ВСІ знайдені юніти і увімкнув би слухача автоматично.
+# -X — загальна опція debhelper, яку dh_installsystemd явно підтримує для
+# виключення конкретних юнітів з обробки (man dh_installsystemd, розділ
+# DESCRIPTION). Файл при цьому встановлюється, а вмикає його користувач сам:
+# systemctl enable --now a715-profile-watch.service
+override_dh_installsystemd:
+	dh_installsystemd -Xa715-profile-watch.service

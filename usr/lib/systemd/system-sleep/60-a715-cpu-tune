@@ -1,0 +1,27 @@
+#!/bin/sh
+# /usr/lib/systemd/system-sleep/60-a715-cpu-tune
+#
+# Після виходу зі сну MSR 0x150 (андервольт) уже обнулений, а PL1/EPP/стеля
+# частот могли бути переписані. Замість власного циклу опитування ми просто
+# ПОВТОРНО тригеримо uevent ACAD — далі працює звичний ланцюг
+# udev (99-a715-cpu-tune.rules) -> systemd (a715-cpu-tune.service).
+#
+# Це той самий прийом, що й у штатному хуці дистрибутива:
+#   /usr/lib/systemd/system-sleep/amd-ppt  ->  udevadm trigger /sys/class/power_supply/AC
+#
+# 60-... — порядковий префікс: нас виконують після 40-* і до 90-*.
+# Аргументи system-sleep: $1 = pre|post, $2 = suspend|hibernate|hybrid-sleep.
+
+case "$1" in
+    post)
+        if [ -e /sys/class/power_supply/ACAD ]; then
+            logger -t a715-cpu-tune -- "system-sleep hook: post ${2:-?} -> udevadm trigger ACAD"
+            udevadm trigger --action=change /sys/class/power_supply/ACAD
+        else
+            logger -t a715-cpu-tune -- "system-sleep hook: post ${2:-?}, /sys/class/power_supply/ACAD немає — пропускаємо"
+        fi
+        ;;
+esac
+
+# system-sleep-хуки не повинні рвати transaction сну.
+exit 0

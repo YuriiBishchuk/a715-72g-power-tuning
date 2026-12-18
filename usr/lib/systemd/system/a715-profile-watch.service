@@ -1,0 +1,39 @@
+[Unit]
+# Резидентний слухач D-Bus. Єдиний довгоживучий процес у всьому пакеті — саме
+# тому він ОПЦІЙНИЙ за замовчуванням і вмикається окремою командою.
+#
+# Чому без нього не обійтися: system76-power на перемиканні профіля пише ВЛАСНУ
+# стелю частот (Balanced -> 2 200 000 kHz, Battery -> 2 050 000 + no_turbo=1 +
+# max_perf_pct=50), і жодна штатна подія (boot / udev ACAD / sleep-хук) при цьому
+# не спрацьовує. Неактивний, доки хтось не перемкне профіль.
+Description=A715-72G: re-apply CPU tuning on power-profile change (D-Bus event, no polling)
+# Лише Ordering, БЕЗ Requires=: match-правило прив'язане до interface+member, а
+# не до unique імені, тому слухач переживає рестарт демона і коректно чекає, доки
+# той не встане. Requires зробив би boot крихким.
+After=com.system76.PowerDaemon.service dbus.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/a715-power/a715-profile-watch
+# Restart=always, а не on-failure: скрипт завжди виходить з rc=0, тож on-failure
+# ніколи не спрацював би, а раптово завершений потік сигналів — це саме той
+# випадок, який треба перечіпити. Внутрішній цикл скрипта теж перечіпляється сам;
+# це подвійний захист із backoff 2 с, а не polling.
+Restart=always
+RestartSec=3
+Nice=19
+IOSchedulingClass=idle
+MemoryMax=32M
+# Файл-генерація для trailing-edge debounce. systemd створює каталог сам і
+# прибирає його при зупинці; скрипт отримує його через $RUNTIME_DIRECTORY.
+RuntimeDirectory=a715-profile-watch
+# Свідомо БЕЗ ConditionPathExists=!/etc/a715-power/disable: kill-switch перевіряє
+# сам a715-cpu-tune на кожному застосуванні. Два джерела правди гірші за одне —
+# інакше «вимкнути все» вимагало б ще й systemctl stop цього юніта.
+# Свідомо БЕЗ ProtectSystem=/PrivateTmp=: дочірній a715-cpu-tune пише в
+# /sys і /dev/cpu/0/msr, тому будь-який sandbox зламав би саме застосування.
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

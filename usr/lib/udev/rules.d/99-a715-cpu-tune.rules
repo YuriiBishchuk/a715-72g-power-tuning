@@ -1,0 +1,21 @@
+# /usr/lib/udev/rules.d/99-a715-cpu-tune.rules
+# (локально перевизначити, якщо знадобиться: /etc/udev/rules.d/99-a715-cpu-tune.rules)
+#
+# A715-72G: повторно застосувати PL1/EPP/частоти/WOL при вставленні або витягуванні
+# блоку живлення. Подія — change на пристрої power_supply з ім'ям ядра ACAD
+# (перевірено: POWER_SUPPLY_NAME=ACAD, TYPE=Mains, ONLINE=0|1).
+#
+# Це той самий механізм, що й у штатних правилах дистрибутива:
+#   /usr/lib/udev/rules.d/80-amd-ppt.rules      (SUBSYSTEM=="power_supply" + ENV{POWER_SUPPLY_ONLINE})
+#   /etc/udev/rules.d/10-system76-driver-energystar-wakeonlan.rules (ATTR{online})
+# Різниця: ми не використовуємо RUN+="..." (RUN блокує обробку udev і має 10 с
+# ліміт), а просимо systemd запустити одноразовий юніт через SYSTEMD_WANTS.
+#
+# Два окремі рядки для ==1 та ==0 замість патерну "1|0" — щоб формат був
+# 1:1 сумісний з наявними дистрибутивними правилами і проходив udevadm verify.
+#
+# Увага: юніт свідомо Type=oneshot БЕЗ RemainAfterExit — інакше він лишався б
+# active і другий виклик не перечитав би PL1.
+
+ACTION=="change", SUBSYSTEM=="power_supply", KERNEL=="ACAD", ENV{POWER_SUPPLY_ONLINE}=="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="a715-cpu-tune.service"
+ACTION=="change", SUBSYSTEM=="power_supply", KERNEL=="ACAD", ENV{POWER_SUPPLY_ONLINE}=="0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="a715-cpu-tune.service"
